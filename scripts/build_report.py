@@ -1,0 +1,330 @@
+# pyright: basic, reportMissingImports=false, reportAttributeAccessIssue=false, reportArgumentType=false, reportCallIssue=false, reportIndexIssue=false, reportOptionalMemberAccess=false
+"""Build the course report .docx from the section files in docs/report/ and the course template.
+
+The cover page (first section) of the template is kept. Everything after it is replaced by the
+body generated from the Markdown subset (headings, EQ lines, TABLE and FIG tags, pipe tables,
+bullets, **bold**). Fonts follow the template (Times New Roman 13 pt, bold headings).
+
+Usage: python scripts/build_report.py --template "Final Major Assignment Report 2026.docx" \
+           --out docs/report/DL_Final_Group12_Report.docx
+Needs python-docx.
+"""
+
+import argparse
+import re
+from pathlib import Path
+
+import docx
+from docx.enum.section import WD_ORIENT, WD_SECTION
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Pt
+
+FONT = "Times New Roman"
+SECTIONS = ["part1.md", None, "task1.md", "task2.md", "task3.md", "conclusion_refs.md"]
+FIG = {  # id -> (file, width in cm)
+    "fig_generic_encdec": ("fig_generic_encdec.png", 14.5),
+    "fig_timeline": ("fig_timeline.png", 14.5),
+    "fig_dataset_overview": ("fig_dataset_overview.png", 15.0),
+    "fig_task1_arch": ("fig_task1_arch.png", 15.0),
+    "fig_task2_arch": ("fig_task2_arch.png", 15.2),
+    "fig_task2_horizon": ("fig_task2_horizon.png", 15.2),
+    "fig_task2_forecast": ("fig_task2_forecast.png", 15.2),
+    "fig_task2_attn": ("fig_task2_attn.png", 13.0),
+    "fig_task2_cond": ("fig_task2_cond.png", 15.2),
+    "fig_task2_days": ("fig_task2_days.png", 14.0),
+    "fig_task3_examples": ("fig_task3_examples.png", 15.2),
+    "fig_task3_arch": ("fig_task3_arch.png", 15.2),
+    "fig_task3_length": ("fig_task3_length.png", 14.0),
+    "fig_task3_forest": ("fig_task3_forest.png", 14.0),
+    "fig_task3_valtest": ("fig_task3_valtest.png", 15.2),
+    "fig_task3_decoding": ("fig_task3_decoding.png", 15.0),
+}
+LABELS = {
+    "Title": "Title:",
+    "Research objectives": "Research objectives:",
+    "Input": "Input of the problem:",
+    "Output": "Output of the problem:",
+    "Main steps": "Summary of the main steps:",
+}
+HEADINGS = {
+    "1. Task 1": "1. Task 1 – Forecasting a Single Future Time Point",  # noqa: RUF001
+    "2. Task 2": "2. Task 2 – Forecasting Multiple Consecutive Future Time Points",  # noqa: RUF001
+    "3. Task 3": "3. Task 3 – Image-to-Sequence Prediction",  # noqa: RUF001
+}
+
+
+def set_font(run, size=13, bold=None, italic=None) -> None:
+    run.font.name = FONT
+    run._element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
+    run.font.size = Pt(size)
+    if bold is not None:
+        run.bold = bold
+    if italic is not None:
+        run.italic = italic
+
+
+SUB = re.compile(
+    r"(?<![A-Za-z0-9])([A-Za-z\u0394\u03c3\u03c6\u03bc\u03b1\u03b2])_(\([^)]*\)|[A-Za-z0-9<]+)"
+)
+
+
+def clean(text: str) -> str:
+    """Markdown links to 'text (url)' and backticks removed."""
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", text)
+    return text.replace("`", "")
+
+
+def add_text(par, text: str, size=13, bold=False, italic=False) -> None:
+    """Runs with **bold** segments and subscripts such as x_t or h_(t-1)."""
+    text = clean(text)
+    for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
+        if not part:
+            continue
+        pos = 0
+        for m in SUB.finditer(part):
+            if m.start() > pos:
+                set_font(par.add_run(part[pos : m.start()]), size, bold or i % 2 == 1, italic)
+            set_font(par.add_run(m.group(1)), size, bold or i % 2 == 1, True)
+            sub = par.add_run(m.group(2).strip("()"))
+            set_font(sub, size, bold or i % 2 == 1, True)
+            sub.font.subscript = True
+            pos = m.end()
+        if pos < len(part):
+            set_font(par.add_run(part[pos:]), size, bold or i % 2 == 1, italic)
+
+
+def add_math(par, text: str, size=12) -> None:
+    """Plain Unicode math with _x, _(...) subscripts and ^x, ^(...) superscripts."""
+    pos = 0
+    for m in re.finditer(r"([_^])(\(([^)]*)\)|[A-Za-z0-9+\-]+)", text):
+        if m.start() > pos:
+            set_font(par.add_run(text[pos : m.start()]), size, italic=True)
+        body = m.group(3) if m.group(3) is not None else m.group(2)
+        r = par.add_run(body)
+        set_font(r, size, italic=True)
+        if m.group(1) == "_":
+            r.font.subscript = True
+        else:
+            r.font.superscript = True
+        pos = m.end()
+    if pos < len(text):
+        set_font(par.add_run(text[pos:]), size, italic=True)
+
+
+def para(
+    doc, text="", size=13, bold=False, italic=False, align=None, before=0, after=6, keep=False
+):
+    p = doc.add_paragraph()
+    pf = p.paragraph_format
+    pf.space_before, pf.space_after, pf.line_spacing = Pt(before), Pt(after), 1.15
+    if keep:
+        pf.keep_with_next = True
+    if align is not None:
+        p.alignment = align
+    if text:
+        add_text(p, text, size, bold, italic)
+    return p
+
+
+def shade(cell, color: str) -> None:
+    tcPr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), color)
+    tcPr.append(shd)
+
+
+def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
+    n = max(len(r) for r in rows)
+    t = doc.add_table(rows=len(rows), cols=n)
+    t.style = "Table Grid"
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+    size = 9 if n <= 6 else (8 if n <= 9 else 7)
+    lens = []
+    for j in range(n):
+        longest = max(len(clean(r[j])) if j < len(r) else 0 for r in rows)
+        head = (
+            max((len(w) for w in clean(rows[0][j]).split()), default=3) if j < len(rows[0]) else 3
+        )
+        lens.append(min(max(longest, head, 5), 34))
+    total = sum(lens)
+    widths = [Cm(width_cm * x / total) for x in lens]
+    for row in t.rows:
+        for j, c in enumerate(row.cells):
+            c.width = widths[j]
+    for i, row in enumerate(rows):
+        for j in range(n):
+            cell = t.cell(i, j)
+            cell.text = ""
+            p = cell.paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.0
+            txt = row[j] if j < len(row) else ""
+            add_text(p, txt, size, bold=(i == 0))
+            if i == 0:
+                shade(cell, "E7ECF4")
+            elif j > 0 and re.fullmatch(r"[-+0-9.,%±\s/]+", txt.strip() or "x"):
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    # repeat the header row on every page
+    trPr = t.rows[0]._tr.get_or_add_trPr()
+    h = OxmlElement("w:tblHeader")
+    h.set(qn("w:val"), "true")
+    trPr.append(h)
+    para(doc, "", size=6, after=4)
+
+
+def new_section(doc, landscape: bool) -> None:
+    sec = doc.add_section(WD_SECTION.NEW_PAGE)
+    w, h = sec.page_width, sec.page_height
+    if landscape != (w > h):
+        sec.page_width, sec.page_height = h, w
+    sec.orientation = WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
+    m = Cm(2.0) if landscape else Cm(3.175)
+    sec.left_margin = sec.right_margin = m
+    sec.top_margin = sec.bottom_margin = Cm(2.0) if landscape else sec.top_margin
+    for el in sec._sectPr.findall(qn("w:pgNumType")):  # keep counting pages, do not restart
+        sec._sectPr.remove(el)
+
+
+def parse_table(lines: list[str]) -> list[list[str]]:
+    rows = []
+    for ln in lines:
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def render(doc, md: str, figdir: Path) -> None:
+    lines = md.splitlines()
+    i = 0
+    first_part = True
+    while i < len(lines):
+        ln = lines[i].rstrip()
+        if not ln.strip():
+            i += 1
+            continue
+        if ln.startswith("# "):
+            txt = ln[2:].strip()
+            br = doc.add_paragraph()
+            if not first_part:
+                br.add_run().add_break(WD_BREAK.PAGE)
+            first_part = False
+            para(doc, txt, 13, bold=True, before=6, after=8, keep=True)
+        elif ln.startswith("## "):
+            txt = ln[3:].strip()
+            for k, v in HEADINGS.items():
+                if txt.startswith(k):
+                    txt = v
+            para(doc, txt, 13, bold=True, before=10, after=6, keep=True)
+        elif ln.startswith("### "):
+            para(doc, ln[4:].strip(), 13, bold=True, before=8, after=4, keep=True)
+        elif ln.startswith("EQ "):
+            p = para(doc, "", align=WD_ALIGN_PARAGRAPH.CENTER, after=4)
+            add_math(p, ln[3:].strip())
+        elif ln.startswith("TABLE "):
+            cap = ln[6:].strip()
+            j = i + 1
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            tbl = []
+            while j < len(lines) and lines[j].lstrip().startswith("|"):
+                tbl.append(lines[j])
+                j += 1
+            rows = parse_table(tbl)
+            wide = max(len(r) for r in rows) >= 10
+            if wide:
+                new_section(doc, True)
+            cp = para(doc, cap, 11, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, before=6, after=3)
+            cp.paragraph_format.keep_with_next = True
+            add_table(doc, rows, 23.5 if wide else 15.2)
+            if wide:
+                new_section(doc, False)
+            i = j
+            continue
+        elif ln.startswith("FIG "):
+            m = re.match(r"FIG\s+(\S+)\s*\|\s*(.*)", ln)
+            fid, cap = m.group(1), m.group(2)
+            f, w = FIG[fid]
+            p = para(doc, "", align=WD_ALIGN_PARAGRAPH.CENTER, before=6, after=2, keep=True)
+            p.add_run().add_picture(str(figdir / f), width=Cm(w))
+            para(doc, cap, 11, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, after=8)
+        elif ln.lstrip().startswith("|"):
+            tbl = []
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                tbl.append(lines[i])
+                i += 1
+            add_table(doc, parse_table(tbl))
+            continue
+        elif ln.strip() in LABELS:
+            para(doc, LABELS[ln.strip()], 13, bold=True, before=4, after=2, keep=True)
+        elif ln.startswith("- "):
+            p = para(doc, "", after=2)
+            p.paragraph_format.left_indent = Cm(0.9)
+            p.paragraph_format.first_line_indent = Cm(-0.5)
+            add_text(p, "• " + ln[2:].strip())
+        elif re.match(r"^\[\d+\]", ln):
+            p = para(doc, "", size=12, after=3)
+            p.paragraph_format.left_indent = Cm(0.9)
+            p.paragraph_format.first_line_indent = Cm(-0.9)
+            add_text(p, ln.strip(), 12)
+        else:
+            para(doc, ln.strip(), 13, align=WD_ALIGN_PARAGRAPH.JUSTIFY, after=6)
+        i += 1
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--template", default="Final Major Assignment Report 2026.docx")
+    ap.add_argument("--src", default="docs/report")
+    ap.add_argument("--figures", default="docs/figures")
+    ap.add_argument("--out", default="docs/report/DL_Final_Group12_Report.docx")
+    ap.add_argument(
+        "--topic",
+        default="Multi-step electricity load forecasting with attentive encoder-decoder networks and image-to-sequence recognition of street view house numbers",
+    )
+    ap.add_argument("--instructor", default="[instructor name]")
+    ap.add_argument("--students", default="Group 12 [student names and IDs]")
+    ap.add_argument("--date", default="Hanoi, December 2026")
+    a = ap.parse_args()
+    doc = docx.Document(a.template)
+    body = doc.element.body
+    paras = list(doc.paragraphs)
+    # cover page. fill topic, instructor, students, date
+    topic = paras[6]
+    topic.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = topic.add_run(a.topic)
+    set_font(r, 16, bold=True)
+    for idx, val in ((7, a.instructor), (8, a.students)):
+        r = paras[idx].add_run(" " + val)
+        set_font(r, 14)
+    runs = paras[15].runs
+    runs[1].text = a.date
+    for r in runs[2:]:
+        r.text = ""
+    # remove the template body (everything after the cover section break)
+    for p in paras[16:]:
+        body.remove(p._p)
+    for p in paras[9:11]:  # two spacer lines so the longer topic keeps the date inside the frame
+        body.remove(p._p)
+    src, figdir = Path(a.src), Path(a.figures)
+    for name in SECTIONS:
+        if name is None:
+            para(
+                doc, "Part 2: Practical Implementation", 13, bold=True, before=6, after=8, keep=True
+            )
+            continue
+        render(doc, (src / name).read_text(), figdir)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    doc.save(a.out)
+    print("wrote", a.out)
+
+
+if __name__ == "__main__":
+    main()
