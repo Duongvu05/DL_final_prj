@@ -175,3 +175,22 @@ def test_image_bootstrap_p_values_and_edit_distance():
     assert r["exact_match"]["p_value"] < 0.01 and r["mean_edit_distance"]["diff"] < 0
     same = bootstrap_image_diff(worse, worse, reps=2000)
     assert same["exact_match"]["p_value"] == 1.0
+
+
+def test_pearson_and_sentinel_hand_examples():
+    import numpy as np
+
+    from dl_final_prj.metrics import pearson_r2, regression_report, sentinel_report
+
+    y = np.array([1.0, 2.0, 3.0, 4.0])
+    assert abs(pearson_r2(y, 2 * y + 5) - 1.0) < 1e-12  # scale and bias do not matter
+    assert regression_report(y, 2 * y + 5)["R2"] < 0  # R2 does
+    # "123" predicted as "12" scores (3 vs 10), "9" predicted as "98" scores (10 vs 8)
+    rep = sentinel_report(["123", "9"], ["12", "98"])
+    assert rep["n_positions"] == 5.0
+    sse = 0 + 0 + (3 - 10) ** 2 + 0 + (10 - 8) ** 2
+    u = np.array([1, 2, 3, 9, 10.0])
+    assert abs(rep["RMSE"] - np.sqrt(sse / 5)) < 1e-12
+    assert abs(rep["R2"] - (1 - sse / np.sum((u - u.mean()) ** 2))) < 1e-12
+    perfect = sentinel_report(["123", "9"], ["123", "9"])
+    assert perfect["RMSE"] == 0.0 and perfect["R2"] == 1.0

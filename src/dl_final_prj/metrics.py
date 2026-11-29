@@ -31,6 +31,16 @@ def regression_report(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
     }
 
 
+def pearson_r2(y: np.ndarray, p: np.ndarray) -> float:
+    """Squared Pearson correlation of y and p. Unlike R2 = 1 - SSE/SST it ignores bias and
+    scale errors of the forecast, so it is always >= 0 and never below R2 of the same data."""
+    y = np.asarray(y, np.float64).ravel()
+    p = np.asarray(p, np.float64).ravel()
+    if y.std() == 0 or p.std() == 0:
+        return float("nan")
+    return float(np.corrcoef(y, p)[0, 1] ** 2)
+
+
 def horizon_report(y: np.ndarray, p: np.ndarray) -> dict[str, dict[str, float]]:
     """Task 2. y, p have shape (n_origins, H).
 
@@ -74,6 +84,26 @@ def align_digits(
         np.array(yt, np.float64),
         np.array(yp, np.float64),
     ), np.array(present, bool)
+
+
+def sentinel_report(targets: Sequence[str], preds: Sequence[str]) -> dict[str, float]:
+    """Plan 5.3 penalty-aware convention for the four numeric metrics of Task 3.
+
+    For image i let q = max(len(target), len(pred)). Position j < q holds the digit, or the
+    sentinel 10 when that string is shorter. An early stop is scored as 10 against a true digit
+    and an extra digit as a digit against 10. R2 and NSE are 1 - SSE/SST over all positions
+    with the mean of the true values. pearson_r2 is the squared correlation of the same pairs.
+    """
+    u, v = [], []
+    for t, p in zip(targets, preds, strict=True):
+        for j in range(max(len(t), len(p))):
+            u.append(int(t[j]) if j < len(t) else 10)
+            v.append(int(p[j]) if j < len(p) and p[j].isdigit() else 10)
+    yt, yp = np.array(u, np.float64), np.array(v, np.float64)
+    out = regression_report(yt, yp)
+    out["pearson_r2"] = pearson_r2(yt, yp)
+    out["n_positions"] = float(len(yt))
+    return out
 
 
 def sequence_report(targets: Sequence[str], preds: Sequence[str]) -> dict[str, float]:
