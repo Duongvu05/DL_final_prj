@@ -197,6 +197,13 @@ def main() -> None:
     b.to_csv(out / "extra_metrics_task3_by_seed.csv", index=False)
     cols = [
         "exact_match",
+        "char_accuracy",
+        "length_accuracy",
+        "norm_edit_distance",
+        "tp_R2",
+        "tp_NSE",
+        "tp_MAE",
+        "tp_RMSE",
         "tp_pearson_r2",
         "sent_R2",
         "sent_NSE",
