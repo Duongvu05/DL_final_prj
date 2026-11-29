@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
-from dl_final_prj.metrics import pearson_r2, regression_report, sentinel_report
+from dl_final_prj.metrics import pearson_r2, regression_report, sentinel_report, sequence_report
 
 ROOT = Path("results")
 SEEDS = (0, 1, 2)
@@ -153,9 +153,13 @@ def task3() -> pd.DataFrame:
                         continue
                     t, p = load_pred(f)
                     sen = sentinel_report(t, p)
+                    seq = sequence_report(t, p)
                     rows.append({"setting": setting, "variant": label, "run": run, "split": sp, "seed": s,
                                  "n_params": n_params(d), "n_images": len(t),
                                  "exact_match": float(np.mean([a == b for a, b in zip(t, p, strict=True)])),
+                                 "tp_R2": seq["R2"], "tp_NSE": seq["NSE"], "tp_MAE": seq["MAE"], "tp_RMSE": seq["RMSE"],
+                                 "char_accuracy": seq["char_accuracy"], "length_accuracy": seq["length_accuracy"],
+                                 "norm_edit_distance": seq["norm_edit_distance"],
                                  "tp_pearson_r2": true_position_pearson(t, p),
                                  "sent_R2": sen["R2"], "sent_NSE": sen["NSE"], "sent_MAE": sen["MAE"],
                                  "sent_RMSE": sen["RMSE"], "sent_pearson_r2": sen["pearson_r2"]})  # fmt: skip
@@ -167,8 +171,12 @@ def task3() -> pd.DataFrame:
             t, _ = load_pred(ref)
             p = json.loads(f.read_text())
             sen = sentinel_report(t, p)
+            seq = sequence_report(t, p)
             rows.append({"setting": "B_whole_image", "variant": "I6+5crop", "run": "i6_combo_whole", "split": "test",
                          "seed": s, "n_params": n_params(ref.parent), "n_images": len(t),
+                         "tp_R2": seq["R2"], "tp_NSE": seq["NSE"], "tp_MAE": seq["MAE"], "tp_RMSE": seq["RMSE"],
+                         "char_accuracy": seq["char_accuracy"], "length_accuracy": seq["length_accuracy"],
+                         "norm_edit_distance": seq["norm_edit_distance"],
                          "exact_match": float(np.mean([a == b for a, b in zip(t, p, strict=True)])),
                          "tp_pearson_r2": true_position_pearson(t, p), "sent_R2": sen["R2"], "sent_NSE": sen["NSE"],
                          "sent_MAE": sen["MAE"], "sent_RMSE": sen["RMSE"], "sent_pearson_r2": sen["pearson_r2"]})  # fmt: skip
