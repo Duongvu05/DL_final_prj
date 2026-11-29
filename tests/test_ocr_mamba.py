@@ -709,3 +709,21 @@ def test_ss2d_recognizer_trains_one_step_with_resnet_and_stn():
     loss = m.loss(B())
     loss.backward()
     assert torch.isfinite(loss)
+
+
+def test_build_knows_the_scan_mixer_kinds():
+    from dl_final_prj.ocr_models import build
+
+    for kind in ("ss2d_attention", "zigzag_attention"):
+        m = build(
+            kind,
+            {
+                "hidden": 16,
+                "attn_dim": 16,
+                "d_model": 16,
+                "input_size": 48,
+                "stn_out": 48,
+                "mamba": {"d_state": 4, "expand": 1, "scan": "loop", "n_layers": 1},
+            },
+        )
+        assert m.encoder.mixer_name == kind.split("_")[0]

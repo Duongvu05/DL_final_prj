@@ -832,7 +832,7 @@ def build(
 
 def _build(kind: str, args: dict | None, max_len: int, **extra) -> nn.Module:
     args = dict(args or {})
-    if kind in ("mamba_attention", "gru_mixer_attention"):
+    if kind in ("mamba_attention", "gru_mixer_attention", "ss2d_attention", "zigzag_attention"):
         from dl_final_prj.ocr_mamba import build_mixer_recognizer  # lazy: ocr_mamba imports us
 
         return build_mixer_recognizer(kind, max_len=max_len, **args, **extra)
