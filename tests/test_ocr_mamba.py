@@ -1,6 +1,7 @@
 """Phase 2 Task 3 token-mixer recognizers (ocr_mamba) and their run_ocr.py integration."""
 
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
@@ -640,3 +641,71 @@ def test_run_ocr_bench_times_steps_and_writes_nothing(model, scan, cache, tmp_pa
         [*cmd[: cmd.index("--bench")], "--scan", "loop"], cwd=ROOT, env=env, capture_output=True
     )
     assert bad.returncode != 0  # --scan without --bench is refused
+
+
+def test_scan_orders_cover_the_grid_and_zigzag_is_continuous():
+    from dl_final_prj.ocr_mamba import scan_orders
+
+    for scan, n in (("ss2d", 4), ("zigzag", 2)):
+        orders = scan_orders((4, 5), scan)
+        assert len(orders) == n
+        for o in orders:
+            assert sorted(o.tolist()) == list(range(20))  # a permutation of the 20 tokens
+    snake = scan_orders((4, 5), "zigzag")[0].tolist()
+    for a, b in itertools.pairwise(snake):
+        ra, ca, rb, cb = a // 5, a % 5, b // 5, b % 5
+        assert abs(ra - rb) + abs(ca - cb) == 1  # neighbours on the path are image neighbours
+    col = scan_orders((4, 5), "ss2d")[2].tolist()
+    assert col[:4] == [0, 5, 10, 15]  # column-major scan reads the first column top to bottom
+
+
+def test_scan_mamba_shapes_inverse_permutation_and_gradient():
+    import torch
+
+    from dl_final_prj.ocr_mamba import ScanMamba
+
+    torch.manual_seed(0)
+    for scan in ("ss2d", "zigzag"):
+        m = ScanMamba(16, (3, 4), scan_pattern=scan, n_layers=2, d_state=4, expand=1, scan="loop")
+        x = torch.randn(2, 12, 16, requires_grad=True)
+        y, diag = m(x)
+        assert y.shape == x.shape and diag == {}
+        y.sum().backward()
+        assert x.grad is not None and torch.isfinite(x.grad).all()
+        # a changed token must change tokens of the same image only, not the other sample
+        x2 = x.detach().clone()
+        x2[0, 5] += 1.0
+        y2, _ = m(x2)
+        assert torch.allclose(y[1], y2[1], atol=1e-5)
+        assert not torch.allclose(y[0], y2[0])
+
+
+def test_ss2d_recognizer_trains_one_step_with_resnet_and_stn():
+    import torch
+
+    from dl_final_prj.ocr_mamba import SS2DAttentionGRURecognizer
+    from dl_final_prj.svhn import DIGIT0, EOS, PAD
+
+    m = SS2DAttentionGRURecognizer(
+        hidden=16,
+        attn_dim=16,
+        d_model=16,
+        input_size=48,
+        stn_out=48,
+        backbone="resnet",
+        width=0.25,
+        label_smoothing=0.05,
+        mamba={"d_state": 4, "expand": 1, "scan": "loop", "n_layers": 1},
+    )
+    assert m.encoder.grid == (6, 6)
+
+    class B:
+        images = torch.randn(2, 3, 48, 48)
+        tokens = torch.tensor(
+            [[DIGIT0 + 1, EOS, PAD, PAD, PAD, PAD], [DIGIT0, DIGIT0 + 2, EOS, PAD, PAD, PAD]]
+        )
+        lengths = torch.tensor([0, 1])
+
+    loss = m.loss(B())
+    loss.backward()
+    assert torch.isfinite(loss)

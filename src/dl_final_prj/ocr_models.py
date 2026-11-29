@@ -96,21 +96,55 @@ class VggEncoder(nn.Module):
         return self.net(x)
 
 
-class ResNetEncoder(nn.Module):
-    """Small ResNet-18 token encoder (Phase B idea 4). A stride-1 3x3 stem without max-pool
-    keeps the resolution, and stages 2-4 halve it. The token grid is the same as the VGG
-    encoder's (ceil of size / 8 for the input sizes used here, e.g. 80 -> 10, 54 -> 7)."""
+def scaled_channels(base: Sequence[int], width: float) -> tuple[int, ...]:
+    """Channel widths times `width`, rounded to a multiple of 4 (at least 8)."""
+    return tuple(max(8, round(c * width / 4) * 4) for c in base)
 
-    def __init__(self, dropout: float = 0.1) -> None:
+
+class _BasicBlock(nn.Module):
+    """ResNet basic block (two 3x3 convolutions) with a 1x1 projection when the shape changes."""
+
+    def __init__(self, c_in: int, c_out: int, stride: int) -> None:
         super().__init__()
-        from torchvision.models import resnet18
-
-        r = resnet18(weights=None)
-        r.conv1 = nn.Conv2d(3, 64, 3, stride=1, padding=1, bias=False)
-        self.net = nn.Sequential(
-            r.conv1, r.bn1, r.relu, r.layer1, r.layer2, r.layer3, r.layer4, nn.Dropout2d(dropout)
+        self.conv1 = nn.Conv2d(c_in, c_out, 3, stride, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(c_out)
+        self.conv2 = nn.Conv2d(c_out, c_out, 3, 1, 1, bias=False)
+        self.bn2 = nn.BatchNorm2d(c_out)
+        self.down = (
+            nn.Sequential(nn.Conv2d(c_in, c_out, 1, stride, bias=False), nn.BatchNorm2d(c_out))
+            if stride != 1 or c_in != c_out
+            else None
         )
-        self.out_channels = 512
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        y = F.relu(self.bn1(self.conv1(x)))
+        y = self.bn2(self.conv2(y))
+        return F.relu(y + (x if self.down is None else self.down(x)))
+
+
+class ResNetEncoder(nn.Module):
+    """ResNet-18 token encoder (Phase B idea 4). A stride-1 3x3 stem without max-pool keeps the
+    resolution, and stages 2-4 halve it. The token grid is the same as the VGG encoder's (ceil
+    of size / 8 for the input sizes used here, e.g. 80 -> 10, 54 -> 7). At width 1.0 it has the
+    parameters of torchvision resnet18 with the 3x3 stem and no classifier. `width` scales every
+    channel count (parameter-matched controls, Codex 2026-11-30)."""
+
+    def __init__(self, dropout: float = 0.1, width: float = 1.0) -> None:
+        super().__init__()
+        ch = scaled_channels((64, 128, 256, 512), width)
+        layers: list[nn.Module] = [
+            nn.Conv2d(3, ch[0], 3, 1, 1, bias=False),
+            nn.BatchNorm2d(ch[0]),
+            nn.ReLU(inplace=True),
+        ]
+        c_in = ch[0]
+        for i, c in enumerate(ch):
+            stride = 1 if i == 0 else 2
+            layers += [_BasicBlock(c_in, c, stride), _BasicBlock(c, c, 1)]
+            c_in = c
+        layers.append(nn.Dropout2d(dropout))
+        self.net = nn.Sequential(*layers)
+        self.out_channels = ch[-1]
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
@@ -175,13 +209,17 @@ class TokenEncoder(nn.Module):
         input_size: int = 54,
         stn_out: int | None = None,
         backbone: str = "vgg",
+        width: float = 1.0,
     ) -> None:
         super().__init__()
         self.stn = AffineSTN(stn_out) if stn_out else None
         if grid is None:
             g = vgg_grid(stn_out or input_size)
             grid = (g, g)
-        self.cnn = ResNetEncoder(dropout) if backbone == "resnet" else VggEncoder(dropout=dropout)
+        if backbone == "resnet":
+            self.cnn = ResNetEncoder(dropout, width)
+        else:
+            self.cnn = VggEncoder(scaled_channels((64, 128, 256, 512), width), dropout=dropout)
         c = self.cnn.out_channels
         self.grid, self.dim = grid, c
         self.row = nn.Parameter(torch.randn(grid[0], c) * 0.02)
@@ -228,6 +266,7 @@ class GRUDecoderRecognizer(nn.Module):
         stn_out: int | None = None,
         backbone: str = "vgg",
         ctc_weight: float = 0.0,
+        width: float = 1.0,
     ) -> None:
         super().__init__()
         self.max_len, self.hidden, self.layers = max_len, hidden, layers
@@ -235,7 +274,7 @@ class GRUDecoderRecognizer(nn.Module):
         self.label_smoothing = label_smoothing
         self.ctc_weight = ctc_weight
         self.encoder = TokenEncoder(
-            dropout=dropout, input_size=input_size, stn_out=stn_out, backbone=backbone
+            dropout=dropout, input_size=input_size, stn_out=stn_out, backbone=backbone, width=width
         )
         c = self.encoder.dim
         # Phase B idea 5: auxiliary CTC head on the column sequence (token map averaged over rows)

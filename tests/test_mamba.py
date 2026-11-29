@@ -468,3 +468,35 @@ def test_onnx_export_opset17(kind, tmp_path):
     (out,) = sess.run(None, {sess.get_inputs()[0].name: x.numpy()})
     with torch.no_grad():
         torch.testing.assert_close(torch.from_numpy(out), m(x), rtol=1e-4, atol=1e-4)
+
+
+def _cuda_scan_available() -> bool:
+    try:
+        import causal_conv1d  # noqa: F401
+        import mamba_ssm  # noqa: F401
+        import selective_scan_cuda  # noqa: F401
+    except Exception:
+        return False
+    return torch.cuda.is_available()
+
+
+@pytest.mark.skipif(not _cuda_scan_available(), reason="needs mamba-ssm and a GPU")
+def test_cuda_kernel_matches_the_torch_scan_and_is_really_called():
+    from dl_final_prj import mamba as mb
+
+    torch.manual_seed(0)
+    dev = "cuda"
+    m_cuda = mb.Mamba1Mixer(32, d_state=8, expand=2, scan="cuda").to(dev)
+    m_ref = mb.Mamba1Mixer(32, d_state=8, expand=2, scan="parallel").to(dev)
+    m_ref.load_state_dict(m_cuda.state_dict())
+    x = torch.randn(3, 100, 32, device=dev)
+    before = dict(mb.SCAN_CALLS)
+    y_cuda = m_cuda(x)
+    y_ref = m_ref(x)
+    assert mb.SCAN_CALLS["cuda"] == before["cuda"] + 1  # the CUDA branch ran
+    assert mb.SCAN_CALLS["parallel"] == before["parallel"] + 1  # only the reference used torch
+    torch.testing.assert_close(y_cuda, y_ref, atol=2e-4, rtol=2e-4)
+    # gradients agree too
+    g1 = torch.autograd.grad(m_cuda(x).square().sum(), m_cuda.in_proj.weight)[0]
+    g2 = torch.autograd.grad(m_ref(x).square().sum(), m_ref.in_proj.weight)[0]
+    torch.testing.assert_close(g1, g2, atol=1e-2, rtol=1e-2)

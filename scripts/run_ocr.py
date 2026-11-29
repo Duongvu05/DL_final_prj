@@ -90,7 +90,12 @@ from dl_final_prj.ocr_models import (
 from dl_final_prj.svhn import DIGIT0, EOS, PAD, SOS, VOCAB, OcrBatch, SvhnSplit, encode
 from dl_final_prj.ts_models import count_params
 
-MIXER_KINDS = ("mamba_attention", "gru_mixer_attention")  # Phase 2, ocr_mamba
+MIXER_KINDS = (  # Phase 2 and Phase B, ocr_mamba
+    "mamba_attention",
+    "gru_mixer_attention",
+    "ss2d_attention",
+    "zigzag_attention",
+)
 GRU_DECODER_KINDS = ("attention", "pooled", *MIXER_KINDS)
 ATTENTION_KINDS = ("attention", *MIXER_KINDS)
 SMOKE_SIZES = {"train": 2000, "val": 500, "test": 500}
@@ -378,9 +383,11 @@ def mixer_architecture(model: MixerAttentionGRURecognizer, crop: int) -> dict:
     """Extra spec.json architecture keys of a Phase 2 token-mixer recognizer."""
     enc = model.encoder
     return {
-        "encoder_grid": [512, 7, 7],
-        "token_projection": f"Linear(512, {enc.dim}) per visual token (raster order)",
-        "position_embeddings": f"learned row/col (7 each), {enc.dim}-d, added after the projection"
+        "encoder_grid": [enc.cnn.out_channels, *enc.grid],
+        "token_projection": f"Linear({enc.cnn.out_channels}, {enc.dim}) per visual token "
+        "(raster order)",
+        "position_embeddings": f"learned row/col ({enc.grid[0]}, {enc.grid[1]}), {enc.dim}-d, "
+        "added after the projection"
         if enc.row is not None
         else None,
         "token_mixer": enc.describe_mixer(),
@@ -901,6 +908,10 @@ def main() -> None:
     elif compile_requested(cfg):
         raise SystemExit("compile: true applies to the Phase 2 token-mixer models only")
     prepare_run_dir(run_dir, fingerprint, a.force)
+    cuda_scan = ((mcfg.get("args") or {}).get("mamba") or {}).get("scan") == "cuda"
+    if cuda_scan:  # never fall back silently to the PyTorch scan
+        import causal_conv1d  # noqa: F401  # pyright: ignore[reportMissingImports]
+        import selective_scan_cuda  # noqa: F401  # pyright: ignore[reportMissingImports]
     device = pick_device()
     data = load_data(cfg, cache, device, a.smoke)
     stress = stress_split(cfg)
@@ -943,6 +954,12 @@ def main() -> None:
     )
     if isinstance(model, MixerAttentionGRURecognizer):
         spec["compile"] = compile_info
+    if cuda_scan:
+        from dl_final_prj.mamba import SCAN_CALLS
+
+        spec["mamba_scan_calls"] = dict(SCAN_CALLS)
+        if SCAN_CALLS["cuda"] == 0 or SCAN_CALLS["parallel"] or SCAN_CALLS["loop"]:
+            raise SystemExit(f"scan backend audit failed {SCAN_CALLS}")
     if reverse_target(cfg):  # only right-to-left runs get the key
         spec["reverse_target"] = {"enabled": True, "description": REVERSE_TEXT}
     if a.nbest:

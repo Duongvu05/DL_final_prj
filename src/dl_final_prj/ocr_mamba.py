@@ -45,11 +45,20 @@ from dl_final_prj.mamba import (
     RMSNorm,
     build_mixer,
 )
-from dl_final_prj.ocr_models import N_LENGTHS, GRUDecoderRecognizer, VggEncoder, _fp32
+from dl_final_prj.ocr_models import (
+    N_LENGTHS,
+    AffineSTN,
+    GRUDecoderRecognizer,
+    ResNetEncoder,
+    VggEncoder,
+    _fp32,
+    scaled_channels,
+    vgg_grid,
+)
 from dl_final_prj.svhn import MAX_LEN, VOCAB
 from dl_final_prj.ts_models import AdditiveAttention, count_params
 
-MixerName = Literal["mamba", "gru"]
+MixerName = Literal["mamba", "gru", "ss2d", "zigzag"]
 Direction = Literal["bi", "forward"]
 MAMBA_DEFAULTS = {
     "kind": "mamba1",
@@ -246,7 +255,94 @@ class BiGRUMixer(nn.Module):
         return self.features(x), {}
 
 
-TokenMixer = VisionBiMamba | BiMamba | BiGRUMixer
+def scan_orders(grid: tuple[int, int], scan: str) -> list[torch.Tensor]:
+    """Token index orders (raster index i * w + j) of the 2-D scans of an h x w token map.
+
+    ss2d  four scans as in VMamba cross-scan (Liu et al., 2024). Row-major, its reverse,
+          column-major and its reverse.
+    zigzag  a continuous snake path over the rows (PlainMamba, Yang et al., 2024). Even rows
+          left to right, odd rows right to left, so neighbours on the path are neighbours in the
+          image. The path forward and backward.
+    """
+    h, w = grid
+    idx = torch.arange(h * w).view(h, w)
+    if scan == "ss2d":
+        row, col = idx.flatten(), idx.t().flatten()
+        return [row, row.flip(0), col, col.flip(0)]
+    if scan == "zigzag":
+        snake = torch.cat([idx[i] if i % 2 == 0 else idx[i].flip(0) for i in range(h)])
+        return [snake, snake.flip(0)]
+    raise ValueError(f"unknown scan {scan!r}")
+
+
+class ScanMambaLayer(nn.Module):
+    """Pre-norm residual layer over a 2-D token map with several scan orders.
+
+    u = RMSNorm(x). For every scan order k the tokens are permuted into that order, a learned
+    direction embedding is added, a separate Mamba mixer runs over the sequence and the result
+    is put back in raster order. The K outputs are concatenated and fused by Linear(K*d, d).
+    """
+
+    def __init__(
+        self,
+        d_model: int,
+        orders: list[torch.Tensor],
+        kind: MixerKind = "mamba1",
+        dropout: float = 0.0,
+        **mixer_kw,
+    ) -> None:
+        super().__init__()
+        self.norm = RMSNorm(d_model)
+        for k, o in enumerate(orders):
+            self.register_buffer(f"order{k}", o, persistent=False)
+        self.n_scans = len(orders)
+        self.mixers = nn.ModuleList(build_mixer(kind, d_model, **mixer_kw) for _ in orders)
+        self.dir_emb = nn.Parameter(torch.randn(len(orders), d_model) * 0.02)
+        self.proj = nn.Linear(len(orders) * d_model, d_model)
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        u = self.norm(x)
+        outs = []
+        for k, mixer in enumerate(self.mixers):
+            order = getattr(self, f"order{k}")
+            y = mixer(u[:, order] + self.dir_emb[k])
+            back = torch.empty_like(y)
+            back[:, order] = y  # inverse permutation
+            outs.append(back)
+        return x + self.drop(self.proj(torch.cat(outs, dim=-1)))
+
+
+class ScanMamba(nn.Module):
+    """n_layers ScanMambaLayers and a final RMSNorm, (B, h*w, d_model) -> same shape.
+
+    Same interface as VisionBiMamba. diagnostics are not collected, the dict is empty."""
+
+    def __init__(
+        self,
+        d_model: int,
+        grid: tuple[int, int],
+        scan_pattern: str = "ss2d",
+        n_layers: int = 2,
+        kind: MixerKind = "mamba1",
+        dropout: float = 0.0,
+        **mixer_kw,
+    ) -> None:
+        super().__init__()
+        self.scan, self.n_layers, self.static, self.direction = scan_pattern, n_layers, False, "bi"
+        orders = scan_orders(grid, scan_pattern)
+        self.layers = nn.ModuleList(
+            ScanMambaLayer(d_model, orders, kind, dropout, **mixer_kw) for _ in range(n_layers)
+        )
+        self.norm = RMSNorm(d_model)
+
+    def forward(self, x: torch.Tensor, diagnostics: bool = False) -> tuple[torch.Tensor, dict]:
+        for layer in self.layers:
+            x = layer(x)
+        return self.norm(x), {}
+
+
+TokenMixer = VisionBiMamba | BiMamba | BiGRUMixer | ScanMamba
 
 
 class MixedTokenEncoder(nn.Module):
@@ -260,16 +356,27 @@ class MixedTokenEncoder(nn.Module):
         d_model: int = D_MODEL,
         mixer: MixerName = "mamba",
         pos_emb: bool = True,
-        grid: tuple[int, int] = (7, 7),
+        grid: tuple[int, int] | None = None,
         dropout: float = 0.1,
         mamba: dict | None = None,
         gru_hidden: int = GRU_HIDDEN,
         gru_layers: int = 2,
         gru_direction: Direction = "bi",
         gru_dropout: float = 0.0,
+        input_size: int = 54,
+        stn_out: int | None = None,
+        backbone: str = "vgg",
+        width: float = 1.0,
     ) -> None:
         super().__init__()
-        self.cnn = VggEncoder(dropout=dropout)
+        self.stn = AffineSTN(stn_out) if stn_out else None
+        if backbone == "resnet":
+            self.cnn = ResNetEncoder(dropout, width)
+        else:
+            self.cnn = VggEncoder(scaled_channels((64, 128, 256, 512), width), dropout=dropout)
+        if grid is None:
+            g = vgg_grid(stn_out or input_size)
+            grid = (g, g)
         self.grid, self.dim, self.mixer_name = tuple(grid), d_model, mixer
         self.proj = nn.Linear(self.cnn.out_channels, d_model)
         if pos_emb:
@@ -286,6 +393,11 @@ class MixedTokenEncoder(nn.Module):
                 self.mixer = BiMamba(d_model, **cfg)
             else:
                 raise ValueError(f"unknown mamba fusion {fusion!r}")
+        elif mixer in ("ss2d", "zigzag"):
+            cfg = MAMBA_DEFAULTS | dict(mamba or {})
+            cfg.pop("fusion", None)
+            cfg.pop("direction", None)
+            self.mixer = ScanMamba(d_model, (grid[0], grid[1]), scan_pattern=mixer, **cfg)
         elif mixer == "gru":
             self.mixer = BiGRUMixer(d_model, gru_hidden, gru_layers, gru_direction, gru_dropout)
         else:
@@ -293,6 +405,8 @@ class MixedTokenEncoder(nn.Module):
 
     def tokens(self, images: torch.Tensor) -> torch.Tensor:
         """Projected tokens with positions, before the mixer. (B, h*w, d_model), fp32."""
+        if self.stn is not None:
+            images = self.stn(images)
         f = self.cnn(images).float()
         _, _, h, w = f.shape
         if (h, w) != self.grid:
@@ -311,6 +425,12 @@ class MixedTokenEncoder(nn.Module):
 
     def describe_mixer(self) -> str:
         d, m = self.dim, self.mixer
+        if isinstance(m, ScanMamba):
+            return (
+                f"ScanMamba scan={m.scan}, {m.n_layers} pre-norm residual layers, "
+                f"{m.layers[0].n_scans} scan orders each with its own Mamba mixer, direction "
+                f"embeddings, concat + Linear(K*d_model, d_model), d_model {d}, final RMSNorm"
+            )
         if isinstance(m, BiGRUMixer):
             return (
                 f"{m.n_layers} pre-norm residual layers, each a 1-layer "
@@ -370,11 +490,13 @@ class MixerAttentionGRURecognizer(GRUDecoderRecognizer):
         dropout: float = 0.1,
         d_model: int = D_MODEL,
         pos_emb: bool = True,
+        label_smoothing: float = 0.0,
         **mixer_kw,
     ) -> None:
         nn.Module.__init__(self)  # GRUDecoderRecognizer.__init__ would build a 512-d encoder
         self.max_len, self.hidden, self.layers = max_len, hidden, layers
         self.length_loss_weight = length_loss_weight
+        self.label_smoothing = label_smoothing
         self.encoder = MixedTokenEncoder(
             d_model, self.mixer, pos_emb=pos_emb, dropout=dropout, **mixer_kw
         )
@@ -415,6 +537,18 @@ class MambaAttentionGRURecognizer(MixerAttentionGRURecognizer):
     mixer = "mamba"
 
 
+class SS2DAttentionGRURecognizer(MixerAttentionGRURecognizer):
+    """Phase B. CNN + 2-D four-direction cross-scan Mamba (VMamba SS2D style) + attentive GRU."""
+
+    mixer = "ss2d"
+
+
+class ZigzagAttentionGRURecognizer(MixerAttentionGRURecognizer):
+    """Phase B. CNN + continuous zigzag scan Mamba (PlainMamba style) + attentive GRU."""
+
+    mixer = "zigzag"
+
+
 class GRUMixerAttentionGRURecognizer(MixerAttentionGRURecognizer):
     """T3-M1: the same model with a parameter-matched bidirectional GRU token mixer."""
 
@@ -424,6 +558,8 @@ class GRUMixerAttentionGRURecognizer(MixerAttentionGRURecognizer):
 MIXER_KINDS = {
     "mamba_attention": MambaAttentionGRURecognizer,
     "gru_mixer_attention": GRUMixerAttentionGRURecognizer,
+    "ss2d_attention": SS2DAttentionGRURecognizer,
+    "zigzag_attention": ZigzagAttentionGRURecognizer,
 }
 
 

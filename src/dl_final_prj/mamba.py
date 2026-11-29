@@ -34,7 +34,7 @@ import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 MixerKind = Literal["mamba1", "mamba2"]
-ScanMode = Literal["parallel", "loop"]
+ScanMode = Literal["parallel", "loop", "cuda"]
 
 
 def count_params(module: nn.Module) -> int:
@@ -87,6 +87,20 @@ class CausalDepthwiseConv(nn.Module):
             return x
         L = x.shape[1]
         return self.conv(x.transpose(1, 2))[:, :, :L].transpose(1, 2)
+
+    def forward_silu_cuda(self, x: torch.Tensor) -> torch.Tensor:
+        """silu(conv(x)) through the causal-conv1d CUDA kernel, same result as
+        F.silu(self.forward(x)). x (B, L, C)."""
+        from causal_conv1d import causal_conv1d_fn  # pyright: ignore[reportMissingImports]
+
+        assert self.conv is not None
+        y = causal_conv1d_fn(
+            x.transpose(1, 2).contiguous(),
+            self.conv.weight.squeeze(1),
+            self.conv.bias,
+            activation="silu",
+        )
+        return y.transpose(1, 2)
 
 
 # ---------------------------------------------------------------- Mamba-1 selective scan
@@ -146,6 +160,38 @@ def selective_scan_parallel(
     return (h * C.unsqueeze(2)).sum(-1) + D * x
 
 
+SCAN_CALLS = {"cuda": 0, "parallel": 0, "loop": 0}  # how often each backend ran (audit)
+
+
+def selective_scan_cuda_kernel(
+    x: torch.Tensor,
+    dt: torch.Tensor,
+    A: torch.Tensor,
+    B: torch.Tensor,
+    C: torch.Tensor,
+    D: torch.Tensor,
+) -> torch.Tensor:
+    """The same scan through the mamba-ssm CUDA kernel (selective_scan_fn). Same signature and
+    result as `selective_scan_loop`. dt is already softplus-ed, so delta_softplus is off, and
+    the gate is applied by the caller, so z is None."""
+    from mamba_ssm.ops.selective_scan_interface import (  # pyright: ignore[reportMissingImports]
+        selective_scan_fn,
+    )
+
+    y = selective_scan_fn(
+        x.transpose(1, 2).contiguous(),
+        dt.transpose(1, 2).contiguous(),
+        A.contiguous(),
+        B.transpose(1, 2).contiguous(),
+        C.transpose(1, 2).contiguous(),
+        D.contiguous(),
+        None,
+        None,
+        False,
+    )
+    return y.transpose(1, 2)
+
+
 def selective_scan(
     x: torch.Tensor,
     dt: torch.Tensor,
@@ -155,6 +201,9 @@ def selective_scan(
     D: torch.Tensor,
     mode: ScanMode = "parallel",
 ) -> torch.Tensor:
+    SCAN_CALLS[mode] += 1
+    if mode == "cuda":
+        return selective_scan_cuda_kernel(x, dt, A, B, C, D)
     if mode == "parallel":
         return selective_scan_parallel(x, dt, A, B, C, D)
     if mode == "loop":
@@ -383,7 +432,10 @@ class Mamba1Mixer(nn.Module):
     def ssm_inputs(self, u: torch.Tensor):
         """u (B, L, d_model) -> x, z, dt (B, L, d_inner) and B, C (B, L, d_state)."""
         x, z = self.in_proj(u).chunk(2, dim=-1)
-        x = F.silu(self.conv(x))
+        if self.scan == "cuda" and self.conv.conv is not None:
+            x = self.conv.forward_silu_cuda(x)
+        else:
+            x = F.silu(self.conv(x))
         b, L, _ = x.shape
         if self.static:
             x = self.adapter(x)
