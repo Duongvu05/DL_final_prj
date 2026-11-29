@@ -179,5 +179,53 @@ class Seq2SeqForecaster(nn.Module):
         return torch.cat(preds, dim=-1), aux
 
 
+class DirectSeq2SeqForecaster(nn.Module):
+    """Task 2 Phase B. Two-layer LSTM encoder and five parallel (non-autoregressive) horizon heads.
+
+    Head k sees the encoder's top-layer final hidden state, the target features of hour t+k
+    (calendar, 10) and a learned horizon embedding. A Linear + tanh turns these into the head's
+    query, additive attention over the encoder outputs gives a context, and
+    Linear([query, context]) gives one standardized residual. No previous output is fed back, so
+    there is no exposure bias and no error feedback across horizons (Codex idea 3, 2026-11-29).
+    """
+
+    def __init__(
+        self,
+        n_features: int,
+        horizon: int = 5,
+        n_target_feats: int = 10,
+        hidden: int = 64,
+        enc_layers: int = 2,
+        dropout: float = 0.2,
+        attn_dim: int = 128,
+        horizon_dim: int = 16,
+        lookback: int = 168,
+    ) -> None:
+        super().__init__()
+        self.horizon = horizon
+        self.encoder = nn.LSTM(n_features, hidden, enc_layers, batch_first=True, dropout=dropout)
+        self.h_emb = nn.Embedding(horizon, horizon_dim)
+        self.query = nn.Sequential(
+            nn.Linear(hidden + n_target_feats + horizon_dim, hidden), nn.Tanh()
+        )
+        self.attn = AdditiveAttention(hidden, hidden, attn_dim)
+        self.drop = nn.Dropout(dropout)
+        self.out = nn.Linear(2 * hidden, 1)
+
+    def forward(self, b: Batch, teacher_forcing: float = 0.0):
+        enc, (h_n, _) = self.encoder(b.x)
+        bsz, hz = b.x.shape[0], self.horizon
+        base = h_n[-1].unsqueeze(1).expand(bsz, hz, -1)
+        emb = self.h_emb.weight.unsqueeze(0).expand(bsz, -1, -1)
+        q = self.query(torch.cat([base, b.target_feats, emb], dim=-1))  # (B, H, hidden)
+        a = self.attn
+        kp = a.w_k(enc)  # (B, L, A)
+        score = a.v(torch.tanh(a.w_q(q).unsqueeze(2) + kp.unsqueeze(1))).squeeze(-1)  # (B, H, L)
+        weights = torch.softmax(score, dim=-1)
+        ctx = torch.bmm(weights, enc)  # (B, H, hidden)
+        pred = self.out(self.drop(torch.cat([q, ctx], dim=-1))).squeeze(-1)
+        return pred, {"attention": weights}
+
+
 def count_params(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters() if p.requires_grad)

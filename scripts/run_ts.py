@@ -25,7 +25,12 @@ from dl_final_prj.engine import (
     write_json,
 )
 from dl_final_prj.metrics import horizon_report, regression_report
-from dl_final_prj.ts_models import BiRNNForecaster, Seq2SeqForecaster, count_params
+from dl_final_prj.ts_models import (
+    BiRNNForecaster,
+    DirectSeq2SeqForecaster,
+    Seq2SeqForecaster,
+    count_params,
+)
 
 
 def build_model(kind: str, args: dict, data: ElectricityData) -> torch.nn.Module:
@@ -34,6 +39,8 @@ def build_model(kind: str, args: dict, data: ElectricityData) -> torch.nn.Module
         return BiRNNForecaster(data.n_features, **common, lookback=data.lookback, **args)
     if kind == "seq2seq":
         return Seq2SeqForecaster(data.n_features, **common, lookback=data.lookback, **args)
+    if kind == "seq2seq_direct":  # Phase B, Task 2
+        return DirectSeq2SeqForecaster(data.n_features, **common, lookback=data.lookback, **args)
     # Phase 2 models are imported lazily, so Phase 1 jobs never depend on the Mamba modules
     if kind == "mamba_gru":  # Phase 2, Task 1
         from dl_final_prj.ts_mamba import MambaGRUForecaster
@@ -47,10 +54,18 @@ def build_model(kind: str, args: dict, data: ElectricityData) -> torch.nn.Module
 
 
 def tf_ratio(tf: dict | None, epoch: int) -> float:
-    """Linear decay from start (epoch 1) to end (epoch decay_epochs), then constant."""
+    """Linear decay from start to end, then constant.
+
+    Without hold_epochs the decay runs from epoch 1 to epoch decay_epochs. With hold_epochs the
+    ratio stays at start up to that epoch and decays to end at epoch decay_epochs.
+    """
     if not tf:
         return 0.0
-    frac = min(1.0, (epoch - 1) / max(1, tf["decay_epochs"] - 1))
+    hold = tf.get("hold_epochs", 0)
+    if hold:
+        frac = min(1.0, max(0.0, (epoch - hold) / max(1, tf["decay_epochs"] - hold)))
+    else:
+        frac = min(1.0, (epoch - 1) / max(1, tf["decay_epochs"] - 1))
     return tf["start"] + frac * (tf["end"] - tf["start"])
 
 
@@ -138,7 +153,7 @@ def main() -> None:
     fcfg = FitConfig(**tcfg["fit"])
     if a.smoke:
         fcfg.epochs = 2
-    tf = tcfg.get("teacher_forcing")
+    tf = mcfg.get("teacher_forcing", tcfg.get("teacher_forcing"))
     y_val = data.true_targets("val")
     loss_fn = torch.nn.MSELoss()
     bs, ebs = tcfg["batch_size"], tcfg["eval_batch_size"]

@@ -1,0 +1,44 @@
+# Phase B, Task 3 Setting B (Codex ideas 4 and 5, 2026-11-29). Everything is the I6 recipe of
+# configs/improve_task3_whole96.yaml (96x96 whole image, 80x80 crop, STN, random-resized crop,
+# label smoothing 0.05). Only the named factor changes. Control = i6_combo_whole.
+title: Full house-number recognition from whole SVHN images (no ground-truth box)
+seeds:
+- 0
+- 1
+- 2
+results_root: results
+svhn_dir: data/processed/svhn
+cache_suffix: _full96
+stress_split: null
+size: 96
+crop: 80
+max_len: 5
+val_frac: 0.1
+batch_size: 64
+eval_batch_size: 512
+fit:
+  epochs: 16
+  patience: 16
+  lr: 0.0003
+  weight_decay: 0.0001
+  clip: 5.0
+  schedule: step
+  step_epoch: 10
+  step_gamma: 0.1
+  amp: bf16
+length_loss_weight: 0.2
+color_jitter: 0.3
+models:
+  b4_resnet_whole:     # idea 4, ResNet-18 token encoder (stride-1 stem, no max-pool) replaces VGG-BN
+    kind: attention
+    args: {hidden: 256, layers: 2, attn_dim: 256, emb_dim: 64, input_size: 80, stn_out: 80, label_smoothing: 0.05, backbone: resnet}
+    data:
+      rrc_scale: [0.7, 1.0]
+      rrc_ratio: [0.75, 1.3333]
+  b5_ctc_whole:        # idea 5, auxiliary CTC loss (weight 0.3) on the token-map columns
+    kind: attention
+    args: {hidden: 256, layers: 2, attn_dim: 256, emb_dim: 64, input_size: 80, stn_out: 80, label_smoothing: 0.05, ctc_weight: 0.3}
+    data:
+      rrc_scale: [0.7, 1.0]
+      rrc_ratio: [0.75, 1.3333]
+phase: improve

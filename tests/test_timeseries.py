@@ -24,7 +24,7 @@ from dl_final_prj.electricity import (
     stable_clients,
 )
 from dl_final_prj.metrics import horizon_report, regression_report
-from dl_final_prj.ts_models import BiRNNForecaster, Seq2SeqForecaster
+from dl_final_prj.ts_models import BiRNNForecaster, DirectSeq2SeqForecaster, Seq2SeqForecaster
 
 ROOT = Path(__file__).resolve().parents[1]
 T2 = (1, 2, 3, 4, 5)
@@ -344,6 +344,35 @@ def test_seq2seq_teacher_forcing_only_in_training(synthetic_npz):
         g, _ = m(b_other, teacher_forcing=1.0)
     torch.testing.assert_close(f[:, 0], g[:, 0])  # step 1 is fed r(t), not Batch.y
     assert not torch.allclose(f[:, 1:], g[:, 1:])  # later steps are fed the true residual
+
+
+def test_direct_heads_do_not_read_targets_and_horizons_differ(synthetic_npz):
+    d = ElectricityData(synthetic_npz, 168, T2)
+    b = d.batch(torch.as_tensor(d.origins["val"][:4]))
+    b_other = d.batch(torch.as_tensor(d.origins["val"][:4]))
+    b_other.y = b_other.y + 5.0
+    m = DirectSeq2SeqForecaster(d.n_features, horizon=5, hidden=8, attn_dim=8, dropout=0.0)
+    m.eval()
+    with torch.no_grad():
+        p, aux = m(b, teacher_forcing=1.0)
+        q, _ = m(b_other, teacher_forcing=0.0)
+    assert p.shape == (4, 5)
+    torch.testing.assert_close(p, q)  # never reads Batch.y
+    torch.testing.assert_close(aux["attention"].sum(-1), torch.ones(4, 5))
+    assert not torch.allclose(p[:, 0], p[:, 4])  # heads are horizon specific
+
+
+def test_teacher_forcing_schedule_with_hold():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("run_ts", "scripts/run_ts.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tf = {"start": 1.0, "end": 0.5, "hold_epochs": 10, "decay_epochs": 40}
+    assert mod.tf_ratio(tf, 1) == 1.0 and mod.tf_ratio(tf, 10) == 1.0
+    assert abs(mod.tf_ratio(tf, 25) - 0.75) < 1e-9
+    assert mod.tf_ratio(tf, 40) == 0.5 and mod.tf_ratio(tf, 60) == 0.5
+    assert mod.tf_ratio({"start": 1.0, "end": 1.0, "decay_epochs": 1}, 7) == 1.0
 
 
 # --- prepare and end-to-end smoke runs ------------------------------------------

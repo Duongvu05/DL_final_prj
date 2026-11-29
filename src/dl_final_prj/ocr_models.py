@@ -96,6 +96,26 @@ class VggEncoder(nn.Module):
         return self.net(x)
 
 
+class ResNetEncoder(nn.Module):
+    """Small ResNet-18 token encoder (Phase B idea 4). A stride-1 3x3 stem without max-pool
+    keeps the resolution, and stages 2-4 halve it. The token grid is the same as the VGG
+    encoder's (ceil of size / 8 for the input sizes used here, e.g. 80 -> 10, 54 -> 7)."""
+
+    def __init__(self, dropout: float = 0.1) -> None:
+        super().__init__()
+        from torchvision.models import resnet18
+
+        r = resnet18(weights=None)
+        r.conv1 = nn.Conv2d(3, 64, 3, stride=1, padding=1, bias=False)
+        self.net = nn.Sequential(
+            r.conv1, r.bn1, r.relu, r.layer1, r.layer2, r.layer3, r.layer4, nn.Dropout2d(dropout)
+        )
+        self.out_channels = 512
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.net(x)
+
+
 def vgg_grid(size: int) -> int:
     """Side of the VGG token map for a square input: three ceil-mode 2x2 pools."""
     for _ in range(3):
@@ -154,13 +174,14 @@ class TokenEncoder(nn.Module):
         dropout: float = 0.1,
         input_size: int = 54,
         stn_out: int | None = None,
+        backbone: str = "vgg",
     ) -> None:
         super().__init__()
         self.stn = AffineSTN(stn_out) if stn_out else None
         if grid is None:
             g = vgg_grid(stn_out or input_size)
             grid = (g, g)
-        self.cnn = VggEncoder(dropout=dropout)
+        self.cnn = ResNetEncoder(dropout) if backbone == "resnet" else VggEncoder(dropout=dropout)
         c = self.cnn.out_channels
         self.grid, self.dim = grid, c
         self.row = nn.Parameter(torch.randn(grid[0], c) * 0.02)
@@ -191,6 +212,7 @@ class GRUDecoderRecognizer(nn.Module):
     # Right-to-left decoder (opt-in, build(reverse_target=True)): trained on the reversed digit
     # string. Every decoded string is reversed back, so predictions always read left-to-right.
     reverse_target = False
+    ctc_weight = 0.0  # Phase B idea 5, subclasses with their own __init__ (Mamba) keep 0
 
     def __init__(
         self,
@@ -204,13 +226,20 @@ class GRUDecoderRecognizer(nn.Module):
         label_smoothing: float = 0.0,
         input_size: int = 54,
         stn_out: int | None = None,
+        backbone: str = "vgg",
+        ctc_weight: float = 0.0,
     ) -> None:
         super().__init__()
         self.max_len, self.hidden, self.layers = max_len, hidden, layers
         self.length_loss_weight = length_loss_weight
         self.label_smoothing = label_smoothing
-        self.encoder = TokenEncoder(dropout=dropout, input_size=input_size, stn_out=stn_out)
+        self.ctc_weight = ctc_weight
+        self.encoder = TokenEncoder(
+            dropout=dropout, input_size=input_size, stn_out=stn_out, backbone=backbone
+        )
         c = self.encoder.dim
+        # Phase B idea 5: auxiliary CTC head on the column sequence (token map averaged over rows)
+        self.ctc_head = nn.Linear(c, 11) if ctc_weight > 0 else None
         self.attn = AdditiveAttention(hidden, c, attn_dim) if self.attention else None
         self.emb = nn.Embedding(VOCAB, emb_dim)
         self.cells = nn.ModuleList(
@@ -252,6 +281,8 @@ class GRUDecoderRecognizer(nn.Module):
         """Teacher-forced pass. Returns logits (B, T, VOCAB), length logits (B, 5) and the
         attention weights (B, T, L) or None, with T = max_len + 1."""
         feats, mean, kp = self.encode(images)
+        if getattr(self, "ctc_head", None) is not None:
+            self._feats = feats  # reused by ctc_aux_loss, so the encoder runs once per batch
         with _fp32(feats):
             h = self.init_state(mean)
             prev = torch.full_like(tokens[:, 0], SOS)
@@ -274,7 +305,22 @@ class GRUDecoderRecognizer(nn.Module):
             label_smoothing=ls,
         )
         length = F.cross_entropy(length_logits.float(), b.lengths, label_smoothing=ls)
-        return tok + self.length_loss_weight * length
+        total = tok + self.length_loss_weight * length
+        if getattr(self, "ctc_head", None) is not None:
+            total = total + self.ctc_weight * self.ctc_aux_loss(b)
+        return total
+
+    def ctc_aux_loss(self, b: OcrBatch) -> torch.Tensor:
+        """CTC over the token-map columns. Class 0 is the blank and class 1 + d is digit d. It
+        only shapes the encoder. Decoding stays the attention beam search."""
+        feats = self._feats
+        gh, gw = self.encoder.grid
+        cols = feats.view(feats.shape[0], gh, gw, -1).mean(1)  # (B, gw, C)
+        with _fp32(cols):
+            head = self.ctc_head
+            assert head is not None
+            logits = head(cols)
+        return ctc_loss(logits, b.tokens)
 
     # --- decoding ----------------------------------------------------------------
 

@@ -107,3 +107,31 @@ def test_improvement_configs_change_one_factor(path, models):
         extra = {k: v for k, v in m["args"].items() if k not in p0["args"]}
         assert set(extra) <= {"label_smoothing", "stn_out", "input_size"}
         assert {k: v for k, v in m["args"].items() if k in p0["args"]} == p0["args"]
+
+
+def test_resnet_backbone_and_ctc_aux_loss():
+    import torch
+
+    from dl_final_prj.ocr_models import AttentionGRURecognizer
+    from dl_final_prj.svhn import DIGIT0, EOS, PAD
+
+    m = AttentionGRURecognizer(
+        hidden=16, attn_dim=16, input_size=80, backbone="resnet", ctc_weight=0.3
+    )
+    assert m.encoder.grid == (10, 10)
+    x = torch.randn(2, 3, 80, 80)
+    assert m.encoder(x).shape == (2, 100, 512)
+    plain = AttentionGRURecognizer(hidden=16, attn_dim=16, input_size=80)
+    assert getattr(plain, "ctc_head", None) is None  # existing models are unchanged
+
+    class B:  # minimal OcrBatch stand-in
+        images = x
+        tokens = torch.tensor(
+            [[DIGIT0 + 1, DIGIT0 + 2, EOS, PAD, PAD, PAD], [DIGIT0, EOS, PAD, PAD, PAD, PAD]]
+        )
+        lengths = torch.tensor([1, 0])
+
+    loss = m.loss(B())
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert m.ctc_head.weight.grad is not None
