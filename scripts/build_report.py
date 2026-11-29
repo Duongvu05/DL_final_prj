@@ -42,6 +42,7 @@ FIG = {  # id -> (file, width in cm)
     "fig_task3_valtest": ("fig_task3_valtest.png", 15.2),
     "fig_task3_decoding": ("fig_task3_decoding.png", 15.0),
 }
+LANDSCAPE_FIGS = {"fig_task1_arch", "fig_task2_arch", "fig_task3_arch", "fig_generic_encdec"}
 LABELS = {
     "Title": "Title:",
     "Research objectives": "Research objectives:",
@@ -252,9 +253,15 @@ def render(doc, md: str, figdir: Path) -> None:
             m = re.match(r"FIG\s+(\S+)\s*\|\s*(.*)", ln)
             fid, cap = m.group(1), m.group(2)
             f, w = FIG[fid]
+            land = fid in LANDSCAPE_FIGS
+            if land:
+                new_section(doc, True)
+                w = 23.5
             p = para(doc, "", align=WD_ALIGN_PARAGRAPH.CENTER, before=6, after=2, keep=True)
             p.add_run().add_picture(str(figdir / f), width=Cm(w))
             para(doc, cap, 11, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, after=8)
+            if land:
+                new_section(doc, False)
         elif ln.lstrip().startswith("|"):
             tbl = []
             while i < len(lines) and lines[i].lstrip().startswith("|"):

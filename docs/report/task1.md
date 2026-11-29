@@ -99,7 +99,7 @@ TABLE Table 4. Task 1 model configurations
 | BiGRU | Two-layer recurrent model | 168 hours | 122261 | 3 | Hidden size 64 and no attention |
 | BiGRU attention | Two-layer recurrent model | 168 hours | 171925 | 3 | Hidden size 64 and additive attention |
 
-The neural models were trained with seeds 0, 1, and 2. Their results are reported as the mean and standard deviation across these seeds. The deterministic baselines do not depend on training seeds.
+The neural models were trained with seeds 0, 1, and 2. Their results are reported as the mean and standard deviation across these seeds. The deterministic baselines were repeated in the three result runs and therefore have zero standard deviation.
 
 FIG fig_task1_arch | Figure 4. Attentive BiGRU architecture from the 168-hour input window to the two-hour-ahead load forecast.
 

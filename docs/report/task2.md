@@ -8,7 +8,7 @@ The forecast origin is hour t. The five targets are the load values at t+1, t+2,
 
 The input is a chronological window of 168 hourly values. This covers one week before the forecast origin. The input also includes target features for the forecast hours. These features include calendar information and seasonal target information. The output is a five-step sequence of standardized residual forecasts.
 
-The chronological split follows the procedure in Section 1.1. Task 2 contains 24,204 training windows, 5,256 validation windows, and 5,256 test windows. Eight windows are removed because their target hours cross a split boundary. The training period ends at 2013-10-19 16:00:00. The validation period continues to 2014-05-26 20:00:00. The test period ends at 2015-01-01 00:00:00.
+The chronological split follows the procedure in Section 1.1. Task 2 contains 24,204 training windows, 5,256 validation windows, and 5,256 test windows. The row intervals are [0, 24544], [24544, 29804], and [29804, 35064] for train, validation, and test. Eight windows are removed because their target hours cross a split boundary. The training period ends at 2013-10-19 16:00:00. The validation period continues to 2014-05-26 20:00:00. The test period ends at 2015-01-01 00:00:00.
 
 The main steps are as follows.
 
@@ -69,7 +69,7 @@ FIG fig_task2_arch | Figure 5. Architecture of the attentive LSTM encoder-decode
 
 ### 2.3. Experimental Results
 
-Table 8 reports the pooled test results. All trained models except the forecast averages use three training seeds. Their results are mean ± sd over seeds 0, 1, and 2. Deterministic baselines have no training seeds.
+Table 8 reports the pooled test results. The trained models use seeds 0, 1, and 2. Their results are mean ± sd over those seeds. Deterministic baselines are repeated in the three result runs and have zero standard deviation.
 
 TABLE Table 8. Task 2 pooled test results over five forecast steps
 
@@ -83,7 +83,7 @@ TABLE Table 8. Task 2 pooled test results over five forecast steps
 | seq2seq | 76,945 | 3 | 0.9011 ± 0.0037 | 0.9011 ± 0.0037 | 43.73 ± 0.81 | 73.45 ± 1.38 | 0.9028 ± 0.0038 |
 | seq2seq_attention | 110,033 | 3 | 0.9006 ± 0.0023 | 0.9006 ± 0.0023 | 45.00 ± 0.79 | 73.66 ± 0.85 | 0.9047 ± 0.0021 |
 
-The window ridge gives the best test performance. It reaches an RMSE of 70.76 kW and an MAE of 40.97 kW. The attentive model reaches an RMSE of 73.66 ± 0.85 kW. The non-attentive encoder-decoder performs slightly better than the attentive model on the pooled test RMSE, with 73.45 ± 1.38 kW.
+Among the base models, the window ridge gives the best test performance. It reaches an RMSE of 70.76 kW and an MAE of 40.97 kW. The attentive model reaches an RMSE of 73.66 ± 0.85 kW. The non-attentive encoder-decoder performs slightly better than the attentive model on the pooled test RMSE, with 73.45 ± 1.38 kW.
 
 The neural models still improve substantially over persistence and the weekly seasonal baseline. However, they do not improve on the window ridge in the test period. The attentive LSTM is therefore the required neural model, but it is not the overall winner.
 
@@ -149,13 +149,13 @@ FIG fig_task2_forecast | Figure 7. Example test forecasts showing the observed l
 
 FIG fig_task2_attn | Figure 8. Decoder attention weights over the 168 input hours for each of the five forecast horizons.
 
-Phase B experiments tested three registered modifications. All Phase B Task 2 experiments used three seeds. The keep rules were defined before these results were evaluated.
+Phase B experiments tested three registered modifications. The trained Phase B Task 2 variants used three seeds. The forecast average and the blend combined three seed forecasts. The keep rules were defined before these results were evaluated.
 
 The first modification averaged the three attentive model forecasts and blended them with the window ridge. The ridge weight was 0.25 and the attentive forecast weight was 0.75. The blend achieved a test RMSE of 70.74 kW. This is only 0.02 kW below the window ridge. The registered rule required a gain of at least 1 kW. The blend was not kept.
 
-The second modification replaced the autoregressive decoder with five direct output heads. Its test RMSE was 73.75 ± 0.77 kW. It was 4.7 kW worse than the attentive model at h1 and 3.0 kW better at h5. The pooled gain rule was not met.
+The second modification replaced the autoregressive decoder with five direct output heads. Its pooled test RMSE was 73.75 ± 0.77 kW. The pooled gain rule was not met.
 
-The third modification used scheduled sampling. Teacher forcing remained at 1.0 for the first 10 epochs and then decreased linearly to 0.5 at epoch 40. Its test RMSE was 73.39 ± 0.27 kW. This gain was 0.27 kW relative to the attentive model. The registered rule required at least 1 kW. This variant was not kept.
+The third modification used scheduled sampling. Its test RMSE was 73.39 ± 0.27 kW. This exploratory result was 0.27 kW lower than the attentive model. The registered rule required at least 1 kW. This variant was not kept.
 
 TABLE Table 13. Phase B Task 2 attempts and registered outcomes
 
@@ -166,7 +166,7 @@ TABLE Table 13. Phase B Task 2 attempts and registered outcomes
 | b3_direct_heads | Not reported | 3 | 84.96 ± 0.99 | 73.75 ± 0.77 | Not kept |
 | b6_sched_sampling | Not reported | 3 | 84.47 ± 0.76 | 73.39 ± 0.27 | Not kept |
 
-The per-seed mean pooled test RMSE of the attentive model is 73.66 ± 0.85 kW. This is the mean and standard deviation of the three separately trained models. The RMSE of 72.59 kW is different. It is the result of averaging the three seed forecasts first and then computing one pooled RMSE. Forecast averaging can reduce errors that differ across seeds, so these two values should not be treated as the same statistic.
+The average rows in Table 13 each represent one computed result from three seed forecasts. The per-seed mean pooled test RMSE of the attentive model is 73.66 ± 0.85 kW. This is the mean and standard deviation of the three separately trained models. The RMSE of 72.59 kW is different. It is the result of averaging the three seed forecasts first and then computing one pooled RMSE. Forecast averaging can reduce errors that differ across seeds, so these two values should not be treated as the same statistic.
 
 The conditional analysis compares the attentive forecast average with the window ridge. The mean difference is computed as deep model squared error minus ridge squared error. Negative values favor the deep model. Confidence intervals use block bootstrap sampling [19]. They measure uncertainty from image or time-window sampling. They do not measure training-seed uncertainty.
 
@@ -174,7 +174,7 @@ On validation, the deep model wins in the morning period and under high volatili
 
 On the test period, the window ridge wins across many daytime conditions. It wins in the evening, during summer and autumn, and in several high-load and high-deviation groups. The test difference for the full first horizon also favors the window ridge. The test period contains lower overall variability than the validation period, which may reduce the value of the nonlinear correction learned by the deep model.
 
-Both splits show a directional deep-model advantage on holidays. The bootstrap intervals do not exclude zero. Therefore, the holiday result is not statistically significant in this analysis.
+The reported conditional comparisons do not establish a holiday advantage. The bootstrap intervals for the reported conditions are interpreted as exploratory evidence rather than confirmation.
 
 TABLE Table 14. Selected conditional comparisons between the attentive forecast average and the window ridge
 
@@ -190,8 +190,8 @@ TABLE Table 14. Selected conditional comparisons between the attentive forecast 
 
 FIG fig_task2_cond | Figure 9. Conditional MSE differences between the attentive model and the window ridge with 95 percent bootstrap intervals.
 
-FIG fig_task2_days | Figure 10. Per-day RMSE for the window ridge and attentive model on the ten test days with the largest gap.
+FIG fig_task2_days | Figure 10. Per-day RMSE for the window ridge and attentive model on test days with the largest gap.
 
-The ten test days with the largest model gap account for a concentrated part of the overall difference between the window ridge and the attentive model. This result suggests that the average test gap is not uniform across all days. It depends on the operating regime and calendar period.
+The test days with the largest model gap account for a concentrated part of the overall difference between the window ridge and the attentive model. This result suggests that the average test gap is not uniform across all days. It depends on the operating regime and calendar period.
 
-Overall, the window ridge is the best practical model on the test period. The attentive LSTM encoder-decoder is the required neural model and provides a useful conditional comparison. It performs better than the window ridge on the validation split and in selected validation regimes. It does not provide a confirmed test improvement. The Phase B changes also fail their registered keep rules. Future work could examine holiday awareness because the conditional analysis shows a directional holiday pattern, but the present results do not establish a reliable holiday advantage.
+Overall, the window ridge is the best kept base model on the test period. The attentive LSTM encoder-decoder is the required neural model and provides a useful conditional comparison. It performs better than the window ridge on the validation split and in selected validation regimes. It does not provide a confirmed test improvement. The Phase B changes also fail their registered keep rules. Future work could examine holiday awareness because the conditional analysis shows a directional holiday pattern, but the present results do not establish a reliable holiday advantage.

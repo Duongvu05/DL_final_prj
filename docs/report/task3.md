@@ -8,23 +8,23 @@ The raw files are `train.tar.gz`, `extra.tar.gz`, and `test.tar.gz`. Images are 
 
 The train and extra files were merged before splitting. One image with more than five digits was removed. The merged pool then contained 235,754 images. We created a 90 percent train split and a 10 percent validation split within each sequence length. The split used SHA1 of a salt and the directory or file name. The official test file remained untouched.
 
-We used two settings. Setting A is the oracle-crop setting. It uses the union of the digit boxes. We made this union square around its center, expanded it by 1.3 times, clamped it to the original image, and resized it to 64 by 64 RGB pixels. This process uses ground-truth localization. The training loader takes a random 54 by 54 crop from the cached image and applies ColorJitter. Evaluation uses the center 54 by 54 crop.
+We used two settings. Setting A is the oracle-crop setting. It uses the union of the digit boxes. We made a square with side equal to the larger union-box dimension around its center, expanded it by 0.15 times that side on each side, clamped it to the original image, and resized it to 64 by 64 RGB pixels. This process uses ground-truth localization. The training loader takes a random 54 by 54 crop from the cached image and applies ColorJitter. Evaluation uses the center 54 by 54 crop.
 
-Setting B is the whole-image setting. It does not use digit boxes at any stage. The original image is resized to 64 by 64 in Phase 1. The improvement study and Phase B use a 96 by 96 cache with a random 80 by 80 training crop and a center 80 by 80 evaluation crop. The resize ignores the original aspect ratio in both settings. The same records and split assignments are used in both settings.
+Setting B is the whole-image setting. It does not use digit boxes at any stage. The original image is resized to 64 by 64 in Phase 1. The improvement study and Phase B use a 96 by 96 cache. The resize ignores the original aspect ratio in both settings. The same records and split assignments are used in both settings.
 
-The length distribution is highly unbalanced. Two and three digit numbers account for most images. Five and six digit numbers are rare in the raw sources. The maximum supported output length is five. The single six digit image was removed with the other labels longer than five digits.
+The length distribution is highly unbalanced. Two and three digit numbers account for most images. Labels longer than five digits are rare in the raw sources. The maximum supported output length is five. The one label longer than five digits was removed.
 
 TABLE Table 15. SVHN dataset composition
 
-| Source or split | Images | One digit | Two digits | Three digits | Four digits | Five digits |
+| Source or split | Images | One digit | Two digits | Three digits | Four digits | Five digits | Six digits | |
 |---|---:|---:|---:|---:|---:|---:|
-| Official train | 33,402 | 5,137 | 18,130 | 8,691 | 1,434 | 9 |
-| Official extra | 202,353 | 9,385 | 71,726 | 106,789 | 14,338 | 115 |
-| Official test | 13,068 | 2,483 | 8,356 | 2,081 | 146 | 2 |
-| Merged pool after filtering | 235,754 | 14,522 | 90,711 | 115,480 | 15,772 | 124 |
-| Train split | 212,180 | 13,070 | 80,871 | 103,932 | 14,195 | 112 |
-| Validation split | 23,574 | 1,452 | 8,985 | 11,548 | 1,577 | 12 |
-| Test split | 13,068 | 2,483 | 8,356 | 2,081 | 146 | 2 |
+| Official train | 33,402 | 5,137 | 18,130 | 8,691 | 1,434 | 9 | 1 | |
+| Official extra | 202,353 | 9,385 | 71,726 | 106,789 | 14,338 | 115 | 0 | |
+| Official test | 13,068 | 2,483 | 8,356 | 2,081 | 146 | 2 | 0 | |
+| Merged pool after filtering | 235,754 | 14,522 | 89,856 | 115,480 | 15,772 | 124 | 0 | |
+| Train split | 212,180 | 13,070 | 80,871 | 103,932 | 14,195 | 112 | 0 | |
+| Validation split | 23,574 | 1,452 | 8,985 | 11,548 | 1,577 | 12 | 0 | |
+| Test split | 13,068 | 2,483 | 8,356 | 2,081 | 146 | 2 | 0 | |
 
 The median union-box width in the oracle-crop protocol is 59 pixels on the train sources and 39 pixels on the test source. The train 5th and 95th percentiles are 29 and 141 pixels. The corresponding test percentiles are 23 and 91 pixels. These values show that the official test images often contain smaller digit regions than the merged train and extra images.
 
@@ -34,7 +34,7 @@ The output vocabulary contains padding, start-of-sequence, end-of-sequence, and 
 
 EQ token = 3 + digit
 
-The cached image canvas is 64 by 64 by 3 for Phase 1. The later whole-image experiments use a 96 by 96 source cache and an 80 by 80 evaluation crop.
+The cached image canvas is 64 by 64 by 3 for Phase 1. The later whole-image experiments use a 96 by 96 source cache.
 
 FIG fig_task3_examples | Figure 11. SVHN examples with ground truth, predicted sequence, and attention overlay for the oracle-crop and whole-image settings.
 
@@ -78,7 +78,7 @@ The problem is harder in Setting B because the model must identify the relevant 
 
 ### 3.3. Model Architecture and Design
 
-The main encoder is a VGG-style convolutional network with batch normalization [7, 29]. It maps the image to a spatial feature map. The feature map is flattened into a token sequence in raster order. Learned row and column embeddings are added to preserve two-dimensional position. For a 54 pixel input, the standard encoder produces a 7 by 7 token grid. For a 64 pixel input, it produces an 8 by 8 grid. For an 80 pixel input, it produces a 10 by 10 grid.
+The main encoder is a VGG-style convolutional network with batch normalization [7, 29]. It maps the image to a spatial feature map. The feature map is flattened into a token sequence in raster order. Learned row and column embeddings are added to preserve two-dimensional position. The token grid resolution depends on the input size.
 
 The main decoder is a two-layer GRU decoder [2]. At each step, it embeds the previous token and combines that embedding with a visual context vector. The context vector comes from additive Bahdanau attention [4]. The decoder hidden state is the attention query. Each token receives a score from the query and every image token. A softmax converts the scores into attention weights. The attended context and the updated decoder state produce the next token logits.
 
@@ -109,11 +109,11 @@ TABLE Table 16. Phase 1 model inventory
 
 Improvement study
 
-The improvement study focuses on Setting B. I1 adds a right-to-left decoder and applies forward-backward rescoring to the I0 beam n-best list. This follows the idea of bidirectional sequence scoring used in image recognition and attention-based decoding [23].
+The improvement study focuses on Setting B. I1 applies forward-backward rescoring to the I0 beam n-best list. This follows the idea of bidirectional sequence scoring used in image recognition and attention-based decoding [23].
 
 I2 adds a stronger decoding procedure. I3 adds the spatial transformer component. The affine spatial transformer predicts six affine parameters from a small localization CNN. Its last layer begins with zero weights and an identity bias, so training starts from the unwarped image [8].
 
-I4 combines the spatial transformer with the higher resolution whole-image pipeline. I5 tests higher input resolution without the full combination. I6 combines the registered improvements I2, I3, I4, and I5. The I6 spatial transformer keeps the 80 by 80 crop size.
+I4 combines the spatial transformer with the higher resolution whole-image pipeline. I5 tests higher input resolution without the full combination. I6 combines the registered improvements I2, I3, I4, and I5. The I6 spatial transformer is retained in the combined recipe.
 
 TABLE Table 17. Improvement study models on Setting B
 
@@ -155,11 +155,11 @@ TABLE Table 18. Phase B training and registration details
 | Zigzag | 6,385,496 | 0 | A100 | 3,027 | Not kept |
 | Zigzag control | 6,384,252 | 0 | A100 | 1,991 | Not kept |
 
-All Phase B round 4 models use one training seed, which is seed 0. Their bootstrap intervals describe uncertainty from image sampling. They do not describe uncertainty from multiple training seeds.
+All Phase B variants other than I6 and B4 use one training seed, which is seed 0. Their bootstrap intervals describe uncertainty from image sampling. They do not describe uncertainty from multiple training seeds.
 
 ### 3.4. Experimental Results
 
-The main metrics are exact match, character accuracy, length accuracy, normalized edit distance, R², NSE, MAE, and RMSE. Exact match requires the complete predicted string to equal the target string. Character accuracy measures digit-level correctness. Length accuracy measures the predicted sequence length.
+The main metrics are exact match, character accuracy, length accuracy, normalized edit distance, R², NSE, MAE, and RMSE. Exact match requires the complete predicted string to equal the target string. Character accuracy measures digit-level correctness. Length accuracy measures the predicted sequence length. Normalized edit distance is Levenshtein distance divided by the target sequence length.
 
 Two numeric conventions are used. The valid-position convention scores only true digit positions. A missing predicted digit receives score 0. Extra predicted digits are invisible under this convention. The sentinel convention scores every position up to the longer string. A missing digit on either side receives the sentinel value 10.
 
@@ -175,7 +175,7 @@ Phase 1 comparison
 
 Setting A is substantially easier than Setting B. The attentive model I0 reaches 95.72 ± 0.17 percent exact match on the test set in Setting A. The pooled GRU reaches 95.54 ± 0.11 percent. The CRNN-CTC model reaches 96.00 ± 0.14 percent. The multi-head CNN reaches 95.16 ± 0.05 percent.
 
-The attentive model has the best valid-position R² and NSE among the Phase 1 models in Setting A except for the small differences between I0, pooled GRU, and CRNN-CTC. The CRNN-CTC model has 96.00 ± 0.14 percent exact match and 0.9353 ± 0.0029 valid-position R². The attention model has 0.9374 ± 0.0029. The multi-head model has the weakest result in this setting despite having more than five times as many parameters as I0.
+The I0 attentive model has the highest valid-position R² and NSE among the Phase 1 models in Setting A. The CRNN-CTC model has 96.00 ± 0.14 percent exact match and 0.9353 ± 0.0029 valid-position R². The I0 model has 0.9374 ± 0.0029 valid-position R². The multi-head model has the weakest result in this setting despite having more than five times as many parameters as I0.
 
 TABLE Table 19. Phase 1 test results on Setting A
 
@@ -329,6 +329,6 @@ TABLE Table 26. Sequence decoding procedures
 
 FIG fig_task3_decoding | Figure 16. Primary beam and secondary MBR, length-rescored, and DRAM decodings in both image settings.
 
-Overall, the attentive image-to-sequence model performs well when localization is supplied. The whole-image setting exposes the main difficulty. The improvement study shows that higher resolution and the combined recipe improve test performance, while the validation split remains saturated. The strongest Phase B result comes from the ResNet encoder. The parameter-matched R18-L comparison suggests that the gain is architectural as well as capacity-related. The widened VGG control does not match it.
+Overall, the attentive image-to-sequence model performs well when localization is supplied. The whole-image setting exposes the main difficulty. The improvement study shows that higher resolution and the combined recipe improve observed test performance, while the validation split remains saturated. The strongest Phase B result comes from the ResNet encoder. The parameter-matched R18-L comparison suggests that the gain is architectural as well as capacity-related. The widened VGG control does not match it.
 
 The Mamba experiments do not show a consistent benefit over matched BiGRU mixers. SS2D is below its control, while zigzag is close to its control. These comparisons use one seed and support only conditional conclusions. The results therefore support a cautious interpretation of the Phase B gains. They identify promising architectures and failure modes, but they do not establish universal superiority.

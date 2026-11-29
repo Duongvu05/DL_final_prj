@@ -12,17 +12,17 @@ from xml.sax.saxutils import escape
 
 OUT = Path("docs/figures")
 STYLES = {
-    "in": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e8f0fe;strokeColor=#4a78c2;fontSize=11;",
-    "enc": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e3f4e8;strokeColor=#3b8f5a;fontSize=11;",
-    "dec": "rounded=1;whiteSpace=wrap;html=1;fillColor=#fdebd8;strokeColor=#c9772c;fontSize=11;",
-    "att": "rounded=1;whiteSpace=wrap;html=1;fillColor=#f0e6fa;strokeColor=#7a4fd0;fontSize=11;",
-    "out": "rounded=1;whiteSpace=wrap;html=1;fillColor=#fde7e7;strokeColor=#c0392b;fontSize=11;",
+    "in": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e8f0fe;strokeColor=#4a78c2;fontSize=13;",
+    "enc": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e3f4e8;strokeColor=#3b8f5a;fontSize=13;",
+    "dec": "rounded=1;whiteSpace=wrap;html=1;fillColor=#fdebd8;strokeColor=#c9772c;fontSize=13;",
+    "att": "rounded=1;whiteSpace=wrap;html=1;fillColor=#f0e6fa;strokeColor=#7a4fd0;fontSize=13;",
+    "out": "rounded=1;whiteSpace=wrap;html=1;fillColor=#fde7e7;strokeColor=#c0392b;fontSize=13;",
     "op": "ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#555555;fontSize=13;",
-    "note": "text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#444444;",
-    "title": "text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=13;fontStyle=1;",
-    "group": "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9a9a9a;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontSize=11;fontStyle=2;fontColor=#555555;",
-    "ablate": "rounded=1;whiteSpace=wrap;html=1;fillColor=#f7f7f7;strokeColor=#777777;dashed=1;fontSize=10;",
-    "main": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e3f4e8;strokeColor=#1f6f3f;strokeWidth=3;fontSize=11;fontStyle=1;",
+    "note": "text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#444444;",
+    "title": "text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;",
+    "group": "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9a9a9a;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontSize=13;fontStyle=2;fontColor=#555555;",
+    "ablate": "rounded=1;whiteSpace=wrap;html=1;fillColor=#f7f7f7;strokeColor=#777777;dashed=1;fontSize=12;",
+    "main": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e3f4e8;strokeColor=#1f6f3f;strokeWidth=3;fontSize=15;fontStyle=1;",
 }
 
 
@@ -52,7 +52,7 @@ class Diagram:
 
     def edge(self, a: str, b: str, label: str = "", dashed: bool = False, style: str = "") -> None:
         st = (
-            "edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;fontSize=9;"
+            "edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;fontSize=11;"
             + ("dashed=1;" if dashed else "")
             + style
         )

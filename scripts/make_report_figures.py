@@ -103,7 +103,7 @@ def task2_cond(R: Path, out: Path) -> None:
     t["order"] = t.cond.map({k: i for i, k in enumerate(keep)})
     labels = t.drop_duplicates("label").sort_values(["order", "value"]).label.tolist()
     ypos = {lab: len(labels) - 1 - i for i, lab in enumerate(labels)}
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 6.4), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(8.4, 6.6), sharey=True)
     for ax, sp in zip(axes, ("val", "test"), strict=True):
         d = t[t.split == sp].copy()
         y = d.label.map(ypos).to_numpy()
@@ -117,7 +117,7 @@ def task2_cond(R: Path, out: Path) -> None:
         )
         ax.set_xlim(-9000, 6000)
     axes[0].set_yticks(list(ypos.values()))
-    axes[0].set_yticklabels(list(ypos.keys()), fontsize=7.5)
+    axes[0].set_yticklabels(list(ypos.keys()), fontsize=9)
     fig.suptitle(
         "Where the neural model beats the ridge (green) or loses (red), 95% block bootstrap",
         fontsize=10,
