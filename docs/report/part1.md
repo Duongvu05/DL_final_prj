@@ -122,7 +122,7 @@ Selective state space models such as Mamba use input-dependent state transitions
 
 ## Evaluation Metrics
 
-Forecast metrics compare the observed value y_i with the prediction ŷ_i.
+Forecast metrics compare the observed value y_i with the prediction ŷᵢ.
 
 EQ e_i = y_i - ŷ_i
 

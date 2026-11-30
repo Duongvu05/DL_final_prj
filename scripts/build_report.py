@@ -16,7 +16,7 @@ from pathlib import Path
 
 import docx
 from docx.enum.section import WD_ORIENT, WD_SECTION
-from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -34,12 +34,12 @@ FIG = {  # id -> (file, width in cm)
     "fig_task2_forecast": ("fig_task2_forecast.png", 15.2),
     "fig_task2_attn": ("fig_task2_attn.png", 13.0),
     "fig_task2_cond": ("fig_task2_cond.png", 15.2),
-    "fig_task2_days": ("fig_task2_days.png", 14.0),
+    "fig_task2_days": ("fig_task2_days.png", 15.2),
     "fig_task3_examples": ("fig_task3_examples.png", 13.5),
     "fig_task3_arch": ("fig_task3_arch.png", 16.0),
     "fig_task3_length": ("fig_task3_length.png", 14.0),
     "fig_task3_forest": ("fig_task3_forest.png", 14.0),
-    "fig_task3_valtest": ("fig_task3_valtest.png", 15.2),
+    "fig_task3_valtest": ("fig_task3_valtest.png", 13.0),
     "fig_task3_decoding": ("fig_task3_decoding.png", 15.0),
 }
 LANDSCAPE_FIGS: set[str] = set()  # no landscape sections, they left half-empty pages
@@ -130,13 +130,17 @@ def para(
     return p
 
 
-def shade(cell, color: str) -> None:
-    tcPr = cell._tc.get_or_add_tcPr()
-    shd = OxmlElement("w:shd")
-    shd.set(qn("w:val"), "clear")
-    shd.set(qn("w:color"), "auto")
-    shd.set(qn("w:fill"), color)
-    tcPr.append(shd)
+LOWER_BETTER = re.compile(r"\b(RMSE|MAE|Norm edit)\b")
+HIGHER_BETTER = re.compile(r"(R²|r²|\bNSE\b|Exact|acc\b)")
+
+
+def with_arrow(h: str) -> str:
+    """Mark a metric column header with the better direction, up for higher and down for lower."""
+    if LOWER_BETTER.search(h):
+        return h + "\u00a0↓"  # no-break space keeps the arrow on the same line
+    if HIGHER_BETTER.search(h):
+        return h + "\u00a0↑"
+    return h
 
 
 def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
@@ -160,6 +164,11 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
     for row in t.rows:
         for j, c in enumerate(row.cells):
             c.width = widths[j]
+    num = re.compile(r"[-+0-9.,%±\s/]+")
+    numeric = [  # a number column has only numbers in its body cells
+        j > 0 and all(num.fullmatch(r[j].strip()) for r in rows[1:] if j < len(r) and r[j].strip())
+        for j in range(n)
+    ]
     for i, row in enumerate(rows):
         for j in range(n):
             cell = t.cell(i, j)
@@ -170,11 +179,14 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
             if len(rows) <= 12 and i < len(rows) - 1:  # keep short tables on one page
                 p.paragraph_format.keep_with_next = True
             txt = row[j] if j < len(row) else ""
-            add_text(p, txt, size, bold=(i == 0))
             if i == 0:
-                shade(cell, "E7ECF4")
-            elif j > 0 and re.fullmatch(r"[-+0-9.,%±\s/]+", txt.strip() or "x"):
-                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                txt = with_arrow(txt)
+            add_text(p, txt, size, bold=(i == 0))
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            if i == 0 or numeric[j]:  # header and number columns centered, text columns left
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            else:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
     # repeat the header row on every page
     trPr = t.rows[0]._tr.get_or_add_trPr()
     h = OxmlElement("w:tblHeader")
@@ -345,7 +357,7 @@ def main() -> None:
         default="Multi-step electricity load forecasting with attentive encoder-decoder networks and image-to-sequence recognition of street view house numbers",
     )
     ap.add_argument("--instructor", default="Nguyen Thi Kim Ngan")
-    ap.add_argument("--students", default="Vũ Ngọc Dương, 11230526")
+    ap.add_argument("--students", default="Duong Ngoc Vu")
     ap.add_argument("--date", default="Hanoi, December 2026")
     a = ap.parse_args()
     doc = docx.Document(a.template)
@@ -361,6 +373,8 @@ def main() -> None:
     r = topic.add_run(a.topic)
     set_font(r, 16, bold=True)
     for idx, val in ((7, a.instructor), (8, a.students)):
+        paras[idx].paragraph_format.left_indent = Cm(0)  # template indents these lines by 8 cm
+        paras[idx].alignment = WD_ALIGN_PARAGRAPH.CENTER
         r = paras[idx].add_run(" " + val)
         set_font(r, 14)
     runs = paras[15].runs
