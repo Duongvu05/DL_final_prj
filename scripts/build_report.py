@@ -344,8 +344,8 @@ def main() -> None:
         "--topic",
         default="Multi-step electricity load forecasting with attentive encoder-decoder networks and image-to-sequence recognition of street view house numbers",
     )
-    ap.add_argument("--instructor", default="[instructor name]")
-    ap.add_argument("--students", default="Group 12 [student names and IDs]")
+    ap.add_argument("--instructor", default="Nguyen Thi Kim Ngan")
+    ap.add_argument("--students", default="Vũ Ngọc Dương, 11230526")
     ap.add_argument("--date", default="Hanoi, December 2026")
     a = ap.parse_args()
     doc = docx.Document(a.template)

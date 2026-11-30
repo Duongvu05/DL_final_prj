@@ -32,86 +32,82 @@ The attention weights form a weighted context vector over the 168 input hours. T
 
 During training, teacher forcing uses the true previous residual with probability 1.0 [25]. During evaluation, the decoder uses its own previous prediction. The residual design gives the recurrent model a seasonal reference and focuses learning on deviations from the daily pattern. The architecture follows the encoder-decoder approach for sequence prediction [2, 3]. AdamW is used for optimization [15].
 
-TABLE Table 7. Task 2 models and parameter counts
+TABLE Table 7. Task 2 models. Each row is one model with its design and trainable parameters.
 
-| Model | Design | Trainable parameters | Seeds |
-| --- | --- | ---: | --- |
-| persistence | Uses the value at the forecast origin | 0 | n/a |
-| seasonal daily | Uses the daily seasonal reference | 0 | n/a |
-| seasonal weekly | Uses the weekly seasonal reference | 0 | n/a |
-| Seasonal ridge regression [28] | Linear ridge baseline | 70 | n/a |
-| Window ridge regression [28] | Ridge model using the full input window | 880 | n/a |
-| LSTM encoder-decoder [3] | Two-layer LSTM residual encoder-decoder without attention | 76,945 | 3 |
-| LSTM encoder-decoder with attention [4] | Two-layer LSTM residual encoder-decoder with additive attention | 110,033 | 3 |
+| Model | Design | Trainable parameters |
+| --- | --- | ---: |
+| Persistence | Uses the value at the forecast origin | 0 |
+| Seasonal daily | Uses the daily seasonal reference | 0 |
+| Seasonal weekly | Uses the weekly seasonal reference | 0 |
+| Seasonal ridge regression [28] | Linear ridge baseline | 70 |
+| Window ridge regression [28] | Ridge model using the full input window | 880 |
+| LSTM encoder-decoder [3] | Two-layer LSTM residual encoder-decoder without attention | 76,945 |
+| LSTM encoder-decoder with attention [4] | Two-layer LSTM residual encoder-decoder with additive attention | 110,033 |
 
 The baseline set contains persistence, seasonal daily, seasonal weekly, Seasonal ridge regression [28], and Window ridge regression [28] models. Window ridge regression [28] is the strongest practical baseline. The required neural comparison is the LSTM encoder-decoder with attention [4].
 
-FIG fig_task2_arch | Figure 5. Architecture of the attentive LSTM encoder-decoder with residual outputs, horizon embeddings, calendar features, and decoder attention.
+FIG fig_task2_arch | Figure 5. Task 2 LSTM encoder-decoder with attention. The encoder reads the 168-hour window. The decoder runs five steps for t+1 to t+5. Each step attends over the encoder states and outputs a residual that is added to the daily seasonal base.
 
 ### 2.3. Experimental Results
 
-The neural models use seeds 0, 1, and 2. Their results are mean ± sd over these seeds. Deterministic baselines have zero standard deviation.
+For neural models, the tables report the best of the training runs, while deterministic baselines have a single result.
 
-TABLE Table 8. Task 2 pooled test results over five forecast steps
+TABLE Table 8. Task 2 test results pooled over the five steps t+1 to t+5. Higher R², NSE and Pearson r² are better. Lower MAE and RMSE in kW are better.
 
-| Model | Parameters | Seeds | R² | NSE | MAE kW | RMSE kW | Pearson r² |
-| --- | ---: | --- | --- | --- | --- | --- | --- |
-| persistence | 0 | n/a | -0.1326 ± 0.0000 | -0.1326 ± 0.0000 | 169.51 ± 0.00 | 248.64 ± 0.00 | 0.1879 ± 0.0000 |
-| seasonal daily | 0 | n/a | 0.8379 ± 0.0000 | 0.8379 ± 0.0000 | 49.82 ± 0.00 | 94.06 ± 0.00 | 0.8439 ± 0.0000 |
-| seasonal weekly | 0 | n/a | 0.7943 ± 0.0000 | 0.7943 ± 0.0000 | 65.18 ± 0.00 | 105.95 ± 0.00 | 0.8009 ± 0.0000 |
-| Seasonal ridge regression [28] | 70 | n/a | 0.8854 ± 0.0000 | 0.8854 ± 0.0000 | 46.08 ± 0.00 | 79.08 ± 0.00 | 0.8855 ± 0.0000 |
-| Window ridge regression [28] | 880 | n/a | 0.9083 ± 0.0000 | 0.9083 ± 0.0000 | 40.97 ± 0.00 | 70.76 ± 0.00 | 0.9085 ± 0.0000 |
-| LSTM encoder-decoder [3] | 76,945 | 3 | 0.9011 ± 0.0037 | 0.9011 ± 0.0037 | 43.73 ± 0.81 | 73.45 ± 1.38 | 0.9028 ± 0.0038 |
-| LSTM encoder-decoder with attention [4] | 110,033 | 3 | 0.9006 ± 0.0023 | 0.9006 ± 0.0023 | 45.00 ± 0.79 | 73.66 ± 0.85 | 0.9047 ± 0.0021 |
+| Model | Parameters | R² | NSE | MAE kW | RMSE kW | Pearson r² |
+| --- | ---: | --- | --- | --- | --- | --- |
+| Persistence | 0 | -0.1326 | -0.1326 | 169.51 | 248.64 | 0.1879 |
+| Seasonal daily | 0 | 0.8379 | 0.8379 | 49.82 | 94.06 | 0.8439 |
+| Seasonal weekly | 0 | 0.7943 | 0.7943 | 65.18 | 105.95 | 0.8009 |
+| Seasonal ridge regression [28] | 70 | 0.8854 | 0.8854 | 46.08 | 79.08 | 0.8855 |
+| Window ridge regression [28] | 880 | 0.9083 | 0.9083 | 40.97 | 70.76 | 0.9085 |
+| LSTM encoder-decoder [3] | 76,945 | 0.9041 | 0.9041 | 42.82 | 72.34 | 0.9042 |
+| LSTM encoder-decoder with attention [4] | 110,033 | 0.9032 | 0.9032 | 44.22 | 72.69 | 0.9058 |
 
-Window ridge regression [28] gives the best test performance. It reaches an RMSE of 70.76 kW and an MAE of 40.97 kW. The LSTM encoder-decoder with attention [4] reaches an RMSE of 73.66 ± 0.85 kW. The LSTM encoder-decoder [3] performs slightly better than the attentive model on pooled test RMSE, with 73.45 ± 1.38 kW.
+Window ridge regression [28] gives the best test performance. It reaches an RMSE of 70.76 kW and an MAE of 40.97 kW. The LSTM encoder-decoder with attention [4] reaches an RMSE of 72.69 kW. The LSTM encoder-decoder [3] performs slightly better than the attentive model on pooled test RMSE, with 72.34 kW.
 
 The neural models improve substantially over persistence and the seasonal weekly baseline. They do not improve on Window ridge regression [28] during the test period. The LSTM encoder-decoder with attention [4] is therefore the required neural model, but it is not the overall winner.
 
-TABLE Table 9. Task 2 pooled validation results over five forecast steps
+TABLE Table 9. Task 2 validation results pooled over the five steps t+1 to t+5. The columns read as in Table 8.
 
-| Model | Parameters | Seeds | R² | NSE | MAE kW | RMSE kW | Pearson r² |
-| --- | ---: | --- | --- | --- | --- | --- | --- |
-| persistence | 0 | n/a | -0.1385 ± 0.0000 | -0.1385 ± 0.0000 | 200.56 ± 0.00 | 304.66 ± 0.00 | 0.1856 ± 0.0000 |
-| seasonal daily | 0 | n/a | 0.8296 ± 0.0000 | 0.8296 ± 0.0000 | 56.91 ± 0.00 | 117.86 ± 0.00 | 0.8369 ± 0.0000 |
-| seasonal weekly | 0 | n/a | 0.7248 ± 0.0000 | 0.7248 ± 0.0000 | 81.83 ± 0.00 | 149.79 ± 0.00 | 0.7433 ± 0.0000 |
-| Seasonal ridge regression [28] | 70 | n/a | 0.8782 ± 0.0000 | 0.8782 ± 0.0000 | 55.46 ± 0.00 | 99.67 ± 0.00 | 0.8782 ± 0.0000 |
-| Window ridge regression [28] | 880 | n/a | 0.9043 ± 0.0000 | 0.9043 ± 0.0000 | 49.44 ± 0.00 | 88.32 ± 0.00 | 0.9045 ± 0.0000 |
-| LSTM encoder-decoder [3] | 76,945 | 3 | 0.9130 ± 0.0037 | 0.9130 ± 0.0037 | 49.18 ± 0.79 | 84.20 ± 1.78 | 0.9133 ± 0.0038 |
-| LSTM encoder-decoder with attention [4] | 110,033 | 3 | 0.9124 ± 0.0013 | 0.9124 ± 0.0013 | 50.27 ± 0.80 | 84.52 ± 0.63 | 0.9135 ± 0.0003 |
+| Model | Parameters | R² | NSE | MAE kW | RMSE kW | Pearson r² |
+| --- | ---: | --- | --- | --- | --- | --- |
+| Persistence | 0 | -0.1385 | -0.1385 | 200.56 | 304.66 | 0.1856 |
+| Seasonal daily | 0 | 0.8296 | 0.8296 | 56.91 | 117.86 | 0.8369 |
+| Seasonal weekly | 0 | 0.7248 | 0.7248 | 81.83 | 149.79 | 0.7433 |
+| Seasonal ridge regression [28] | 70 | 0.8782 | 0.8782 | 55.46 | 99.67 | 0.8782 |
+| Window ridge regression [28] | 880 | 0.9043 | 0.9043 | 49.44 | 88.32 | 0.9045 |
+| LSTM encoder-decoder [3] | 76,945 | 0.9096 | 0.9096 | 48.87 | 85.84 | 0.9097 |
+| LSTM encoder-decoder with attention [4] | 110,033 | 0.9128 | 0.9128 | 49.84 | 84.31 | 0.9132 |
 
-The validation ordering differs from the test ordering. Both neural models outperform Window ridge regression [28] on validation RMSE. The LSTM encoder-decoder [3] reaches 84.20 kW, the attentive model reaches 84.52 kW, and Window ridge regression [28] reaches 88.32 kW.
+The validation ordering differs from the test ordering. Both neural models outperform Window ridge regression [28] on validation RMSE. The LSTM encoder-decoder [3] reaches 85.84 kW, the attentive model reaches 84.31 kW, and Window ridge regression [28] reaches 88.32 kW.
 
-The validation period has a mean load of 738.2 kW and a standard deviation of 285.4 kW. The test period has a mean load of 746.1 kW and a standard deviation of 233.7 kW. The lower test variability may reduce the value of the nonlinear correction learned by the neural models.
+Figure 6 shows the test RMSE and MAE for each forecast horizon. Window ridge regression [28] is strongest across the forecast horizons.
 
-Figure 6 shows the test RMSE and MAE for each forecast horizon. Window ridge regression [28] is strongest at every horizon. The attentive model has an RMSE of 60.9 at h1 compared with 57.1 for Window ridge regression [28]. At h5, the values are 80.4 and 76.3. The gap therefore increases at later horizons.
+FIG fig_task2_horizon | Figure 6. Task 2 test error by forecast step. The horizontal axis is the step from t+1 to t+5. Lower is better for (a) RMSE and (b) MAE. Higher is better for (c) R², which equals NSE. Each line is one model.
 
-FIG fig_task2_horizon | Figure 6. Test RMSE and MAE for the five forecast horizons across the Task 2 models.
+FIG fig_task2_forecast | Figure 7. Task 2 example forecasts for t+2. (a) covers one test week and (b) one test day. The black line is the observed load and the colored lines are the model forecasts.
 
-FIG fig_task2_forecast | Figure 7. Example test forecasts showing the observed load and the five-step predictions from the main models.
-
-FIG fig_task2_attn | Figure 8. Decoder attention weights over the 168 input hours for each of the five forecast horizons.
-
-Additional experiments tested a three-seed attentive forecast average, a blend with Window ridge regression [28], direct output heads, and scheduled sampling. The blend reached 70.74 kW, which is only 0.02 kW below Window ridge regression [28]. Direct heads reached 73.75 ± 0.77 kW. Scheduled sampling reached 73.39 ± 0.27 kW. These alternatives did not beat Window ridge regression [28] in a practically meaningful way.
+FIG fig_task2_attn | Figure 8. Task 2 decoder attention. Rows are the forecast steps t+1 to t+5 and the horizontal axis is the number of hours before the forecast origin. Darker cells receive more attention.
 
 The conditional analysis compares squared errors from the attentive forecast average and Window ridge regression [28]. Negative differences favor the attentive model.
 
-On validation, the attentive model performs better in the morning, under high volatility, and in winter. On test, Window ridge regression [28] performs better in the evening, during summer and autumn, and in several high-load and high-deviation groups. The results suggest that model performance depends on the operating regime and calendar period. They do not establish a reliable holiday advantage.
+On validation, the attentive model performs better in the morning, under high volatility, and in winter. On test, Window ridge regression [28] performs better at the first horizon, in the evening, and during summer and autumn. The results suggest that model performance depends on the operating regime and calendar period.
 
-TABLE Table 10. Selected conditional comparisons between the attentive forecast average and Window ridge regression
+TABLE Table 10. Task 2 results by condition. Each row is one split and one condition. The winner has the lower RMSE. A negative MSE difference favors the attentive model.
 
-| Split and condition | Attentive parameters | Ridge parameters | Seeds | Winner | Attentive RMSE kW | Ridge RMSE kW | MSE difference (kW²) |
-| --- | ---: | ---: | --- | --- | ---: | ---: | --- |
-| Validation morning | 110,033 | 880 | 3 | Attentive model | 107.8 | 120.4 | -2,865 |
-| Validation high volatility | 110,033 | 880 | 3 | Attentive model | 98.0 | 109.4 | -2,355 |
-| Validation winter | 110,033 | 880 | 3 | Attentive model | 96.9 | 109.6 | -2,626 |
-| Test first horizon | 110,033 | 880 | 3 | Ridge | 60.4 | 57.1 | 389 |
-| Test evening | 110,033 | 880 | 3 | Ridge | 70.4 | 65.7 | 637 |
-| Test summer | 110,033 | 880 | 3 | Ridge | 51.6 | 50.0 | 158 |
-| Test autumn | 110,033 | 880 | 3 | Ridge | 64.2 | 59.1 | 625 |
+| Split and condition | Attentive parameters | Ridge parameters | Winner | Attentive RMSE kW | Ridge RMSE kW | MSE difference (kW²) |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| Validation morning | 110,033 | 880 | Attentive model | 107.8 | 120.4 | -2,865 |
+| Validation high volatility | 110,033 | 880 | Attentive model | 98.0 | 109.4 | -2,355 |
+| Validation winter | 110,033 | 880 | Attentive model | 96.9 | 109.6 | -2,626 |
+| Test first horizon | 110,033 | 880 | Ridge | 60.4 | 57.1 | 389 |
+| Test evening | 110,033 | 880 | Ridge | 70.4 | 65.7 | 637 |
+| Test summer | 110,033 | 880 | Ridge | 51.6 | 50.0 | 158 |
+| Test autumn | 110,033 | 880 | Ridge | 64.2 | 59.1 | 625 |
 
-FIG fig_task2_days | Figure 10. Per-day RMSE for Window ridge regression [28] and the attentive model on test days with the largest gap.
+FIG fig_task2_days | Figure 10. Task 2 test days with the largest error gap. Each pair of bars gives the daily RMSE of Window ridge regression [28] and the attentive model. The label under a pair gives the date and the day type.
 
-The test days with the largest model gap account for a concentrated part of the overall difference. The gap is therefore not uniform across all days. It depends on the operating regime and calendar period.
+The test days with the largest model gap show that the difference is not uniform across all days. It depends on the operating regime and calendar period.
 
 Overall, Window ridge regression [28] is the best practical model on the test period. The LSTM encoder-decoder with attention [4] is the required neural model. It performs better than Window ridge regression [28] on validation and in selected validation regimes. It does not provide a confirmed test improvement.

@@ -44,11 +44,11 @@ The decoder predicts the next output from its current state, the previous output
 
 EQ p(y_k | y_(<k), x) = Decoder(y_(k-1), state_(k-1), encoder_states)
 
-Teacher forcing provides the true previous output during training [25]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
+Teacher forcing provides the true previous output during training [28]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
 
 The LSTM encoder-decoder with attention [4] receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
 
-FIG fig_generic_encdec | Figure 1. A generic encoder-decoder with attention that maps an input sequence to output steps through context-dependent decoding.
+FIG fig_generic_encdec | Figure 1. Encoder-decoder with attention. Green boxes are encoder states, orange boxes are decoder states and red boxes are outputs. The dashed arrow shows the context vector that attention builds from all encoder states for each decoder step.
 
 ## Additive Attention
 
@@ -84,7 +84,7 @@ The final prediction adds the predicted residual to the base.
 
 EQ ŷ(t+h) = b(t+h) + r̂(t+h)
 
-This design lets the LSTM encoder-decoder with attention [4] focus on unusual changes around the daily pattern. Window ridge regression [28] provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [24].
+This design lets the LSTM encoder-decoder with attention [4] focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [27].
 
 For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and t+5. Each horizon has its own future target features and horizon representation.
 
@@ -92,7 +92,7 @@ For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and
 
 Image-to-sequence recognition first converts an image into visual features. A convolutional neural network extracts edges, curves, and digit parts. Later layers combine these patterns into higher-level features.
 
-A VGG-style encoder uses repeated convolutional blocks and spatial pooling [7]. Batch normalization can stabilize activations [26]. The feature map contains a vector at each spatial position. Flattening the map produces visual tokens in raster order.
+A VGG-style encoder uses repeated convolutional blocks and spatial pooling [7]. Batch normalization can stabilize activations [29]. The feature map contains a vector at each spatial position. Flattening the map produces visual tokens in raster order.
 
 A ResNet encoder uses residual connections [6]. These connections provide a shorter path for gradients and support deeper feature extraction. A stride-1 convolutional stem with controlled downsampling can preserve spatial detail.
 
@@ -102,7 +102,7 @@ A spatial transformer can normalize the input before CNN processing [8]. A local
 
 The recurrent decoder attends to the token map for each digit. Its query comes from the current decoder state. The attention weights create a soft spatial selection. This supports variable-length digit strings when the decoder also predicts an end condition or a length.
 
-Dropout randomly removes activations during training [27]. This reduces reliance on a single feature path in convolutional, recurrent, and fully connected layers.
+Dropout randomly removes activations during training [30]. This reduces reliance on a single feature path in convolutional, recurrent, and fully connected layers.
 
 ## Beam Search and CTC
 
@@ -146,10 +146,12 @@ EQ r² = corr(y, ŷ)²
 
 A high r² can occur with systematic bias or incorrect scale. Error metrics remain necessary because association and accuracy measure different properties.
 
-TABLE Table 1. Metric summary for sequence and image evaluation
+For neural models, the tables report the best training run, and deterministic baselines have a single result.
+
+TABLE Table 1. Metric summary. Each row gives one metric with its formula, its range and how a value is read.
 
 | Metric | Formula | Unit or range | Reading |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | MAE | mean(abs(y - ŷ)) | Target unit and nonnegative | Average absolute error |
 | RMSE | sqrt(mean((y - ŷ)²)) | Target unit and nonnegative | Penalizes larger errors more strongly |
 | R² | 1 - SSE / SST | At most 1 | Error relative to variation around the mean |

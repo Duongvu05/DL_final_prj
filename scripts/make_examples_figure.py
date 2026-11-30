@@ -19,8 +19,8 @@ from PIL import Image
 
 IDX = [1, 6, 20]  # two correct sequences and one error, the same images in both settings
 SETTINGS = [
-    ("i2_rrc", "crop", "Setting A, oracle crop"),
-    ("i2_rrc_whole", "whole", "Setting B, whole image"),
+    ("i2_rrc", "crop", "(a)"),
+    ("i2_rrc_whole", "whole", "(b)"),
 ]
 UP = 8  # integer upsampling factor of the 54x54 center crop
 

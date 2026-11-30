@@ -45,6 +45,8 @@ class Diagram:
         self, label: str, x: int, y: int, w: int, h: int, kind: str = "in", cid: str | None = None
     ) -> str:
         cid = cid or self._id()
+        if kind == "title" or (kind == "note" and w >= 900):
+            return cid  # titles and full-width footnotes go into the report caption instead
         self.cells.append(
             f'<mxCell id="{cid}" value="{self._lab(label)}" style="{STYLES[kind]}" vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>'
         )

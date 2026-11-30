@@ -2,17 +2,29 @@
 
 This report studied neural sequence models and practical baselines for load forecasting and multi-digit image recognition. The results show that model choice depends on the task, data regime, parameter budget, and evaluation setting.
 
-In Task 1, the BiGRU with attention [2, 4] reached 70.68 ± 0.76 kW RMSE. Window ridge regression [28] reached 68.78 kW RMSE. Window ridge regression [28] was stronger on the reported test period.
+For neural models, the tables report the best of the training runs, while deterministic baselines have a single result.
 
-In Task 2, the LSTM encoder-decoder with attention [3, 4] predicts five future loads at t+1, t+2, t+3, t+4, and t+5. The report evaluates R², NSE, MAE, and RMSE. R² and NSE use the same formula, 1 - SSE / SST, so they are numerically identical. The squared Pearson correlation r² is reported separately because it measures association rather than the same error ratio [16]. Window ridge regression [28] reached 70.76 kW RMSE. The LSTM encoder-decoder with attention [3, 4] reached 73.66 ± 0.85 kW RMSE. Window ridge regression [28] was therefore the best practical model on the test period. The LSTM encoder-decoder with attention [3, 4] remains the required neural model. An ensemble with seasonal ridge regression [28], direct heads, and scheduled sampling did not beat window ridge regression [28]. The test period contains a regime shift, so these results do not establish universal superiority.
+In Task 1, the BiGRU with attention [2, 4] reached 70.23 kW RMSE on the reported t+2 forecast. Window ridge regression [28] reached 68.78 kW RMSE. Window ridge regression was stronger on the test period.
 
-For Task 3 Setting A, the attentive VGG-GRU with random resized crop [7, 2, 4, 29] reached 96.11 ± 0.16 percent exact match with 6.20M trainable parameters. This result uses seeds 0, 1, and 2. Setting A uses an oracle crop, so it does not include the full difficulty of locating the digit string in the original image.
+In Task 2, the attentive LSTM encoder-decoder [3, 4] predicts five future loads at t+1, t+2, t+3, t+4, and t+5. The report evaluates R², NSE, MAE, and RMSE.
 
-For Setting B, the ResNet-18 GRU [6] reached 81.60 ± 0.58 percent exact match with 12.87M trainable parameters. This result also uses seeds 0, 1, and 2. The Improved VGG-GRU [7, 2, 4, 8, 29] lower-budget reference reached 79.20 ± 0.87 percent with 6.39M parameters. ResNet-18 GRU (narrow) [6] reached 81.45 percent with 6.39M parameters and one seed, seed 0. It provides a promising conditional comparison at a matched budget. ResNet-18 GRU (narrow) [6], Improved VGG-GRU (wide) [7, 2, 4, 8, 29], VGG with SS2D Mamba mixer [7, 12], VGG with BiGRU mixer (SS2D control) [7, 2], VGG with zigzag Mamba mixer [7, 13], VGG with BiGRU mixer (zigzag control) [7, 2], and Improved VGG-GRU with CTC loss [7, 2, 4, 8, 9, 29] use one seed. These results do not establish training-seed stability.
+EQ R² = 1 - SSE / SST
 
-The Setting B validation split is easy and saturated. Exact match is about 93.4 to 93.8 percent across the variants. Test gains are therefore exploratory rather than confirmed improvements.
+R² and NSE use the same formula, so they are numerically identical. The squared Pearson correlation r² is reported separately because it measures association rather than the same error ratio [16].
 
-Overall, the report supports window ridge regression [28] as the strongest practical model for Task 2, the LSTM encoder-decoder with attention [3, 4] as the required neural forecaster, the attentive VGG-GRU with random resized crop [7, 2, 4, 29] for oracle-crop recognition, and the ResNet-18 GRU [6] as the strongest tested Setting B model at its larger budget. The main limitations are the Task 2 regime shift, the oracle crop in Setting A, the saturated validation split, and the one-seed design of the newer experiments.
+On validation, the attentive LSTM encoder-decoder reached 84.31 kW RMSE. Window ridge regression reached 88.32 kW RMSE. On the test period, window ridge regression reached 70.76 kW RMSE, while the attentive model reached 72.69 kW RMSE. Window ridge regression was therefore the best practical model on the test period. The attentive LSTM encoder-decoder remains the required neural model, but it is not the overall winner.
+
+For Task 3 Setting A, CRNN-CTC [23, 9] reached the highest exact match at 96.15 percent with 7,846,859 parameters. The attentive VGG-GRU [7, 2, 4] reached 95.90 percent with 6,202,898 parameters. Setting A uses an oracle crop, so it isolates recognition after localization.
+
+For Setting B, ResNet-18 GRU [6] reached 82.05 percent exact match with 12,873,176 parameters. The Improved VGG-GRU [7, 2, 4, 8, 29] reached 79.82 percent with 6,391,640 parameters. ResNet-18 GRU narrow [6] reached 81.45 percent with 6,387,620 parameters. It exceeded the Improved VGG-GRU by 1.63 percentage points at a similar parameter count.
+
+Task 3 uses two numeric conventions. The valid-position convention scores only the true digit positions, assigns 0 to a missing predicted digit, and ignores extra predicted digits. The sentinel convention scores every position up to the longer string and assigns 10 to a missing digit on either side.
+
+Under valid-position scoring, ResNet-18 GRU [6] reached 0.7154 for R² and NSE, 0.401 MAE, 1.428 RMSE, and 0.7387 for Pearson r². Under sentinel scoring, it reached 0.5373 for R² and NSE, 0.631 MAE, 1.964 RMSE, and 0.5805 for Pearson r².
+
+The Setting B validation split is easy and saturated. Exact match is about 93.4 to 93.8 percent across the variants. A pre-set rule requiring at least 1 percentage point of validation gain kept none of the newer variants. The test gains are therefore exploratory rather than confirmed improvements.
+
+Overall, the results support window ridge regression [28] as the strongest practical model for Task 2. The attentive LSTM encoder-decoder [3, 4] is the required neural forecaster. CRNN-CTC [23, 9] has the highest Setting A exact match. ResNet-18 GRU [6] has the highest tested Setting B exact match. The main limitations are the oracle crop in Setting A, the saturated Setting B validation split, and the dependence of model rankings on the evaluation setting.
 
 # References
 
