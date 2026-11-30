@@ -44,7 +44,7 @@ The decoder predicts the next output from its current state, the previous output
 
 EQ p(y_k | y_(<k), x) = Decoder(y_(k-1), state_(k-1), encoder_states)
 
-Teacher forcing provides the true previous output during training [28]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
+Teacher forcing provides the true previous output during training [25]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
 
 The LSTM encoder-decoder with attention [4] receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
 
@@ -84,7 +84,7 @@ The final prediction adds the predicted residual to the base.
 
 EQ ŷ(t+h) = b(t+h) + r̂(t+h)
 
-This design lets the LSTM encoder-decoder with attention [4] focus on unusual changes around the daily pattern. Window ridge regression [31] provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [27].
+This design lets the LSTM encoder-decoder with attention [4] focus on unusual changes around the daily pattern. Window ridge regression [28] provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [24].
 
 For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and t+5. Each horizon has its own future target features and horizon representation.
 
@@ -92,7 +92,7 @@ For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and
 
 Image-to-sequence recognition first converts an image into visual features. A convolutional neural network extracts edges, curves, and digit parts. Later layers combine these patterns into higher-level features.
 
-A VGG-style encoder uses repeated convolutional blocks and spatial pooling [7]. Batch normalization can stabilize activations [29]. The feature map contains a vector at each spatial position. Flattening the map produces visual tokens in raster order.
+A VGG-style encoder uses repeated convolutional blocks and spatial pooling [7]. Batch normalization can stabilize activations [26]. The feature map contains a vector at each spatial position. Flattening the map produces visual tokens in raster order.
 
 A ResNet encoder uses residual connections [6]. These connections provide a shorter path for gradients and support deeper feature extraction. A stride-1 convolutional stem with controlled downsampling can preserve spatial detail.
 
@@ -102,7 +102,7 @@ A spatial transformer can normalize the input before CNN processing [8]. A local
 
 The recurrent decoder attends to the token map for each digit. Its query comes from the current decoder state. The attention weights create a soft spatial selection. This supports variable-length digit strings when the decoder also predicts an end condition or a length.
 
-Dropout randomly removes activations during training [30]. This reduces reliance on a single feature path in convolutional, recurrent, and fully connected layers.
+Dropout randomly removes activations during training [27]. This reduces reliance on a single feature path in convolutional, recurrent, and fully connected layers.
 
 ## Beam Search and CTC
 
@@ -162,9 +162,3 @@ TABLE Table 1. Metric summary for sequence and image evaluation
 For multi-step forecasting, the five predictions correspond to t+1 through t+5 after forecast origin t. A pooled metric combines all forecast origins and horizons. A per-horizon metric shows how error changes with lead time.
 
 For image recognition, the valid-position convention scores only true digit positions. A missing predicted digit receives zero at its true position. Extra predicted digits are invisible. The sentinel convention scores positions up to the longer string and uses 10 for a missing digit on either side. It therefore penalizes both missing and extra digits.
-
-## Bootstrap Intervals and Multiple Comparisons
-
-A paired bootstrap resamples matched examples with replacement. A matched unit can be a forecast origin or an image with predictions from both systems. Each resample produces a paired metric difference. Repeated resampling gives an empirical interval [19]. This interval reflects uncertainty from forecast origins or image sampling. It does not measure uncertainty from different training seeds.
-
-When several comparisons are tested, the Holm correction controls the family-wise error rate [17]. It orders the p values and applies progressively less strict thresholds. This reduces false significance caused by multiple comparisons.

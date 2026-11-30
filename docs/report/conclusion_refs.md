@@ -2,17 +2,17 @@
 
 This report studied neural sequence models and practical baselines for load forecasting and multi-digit image recognition. The results show that model choice depends on the task, data regime, parameter budget, and evaluation setting.
 
-In Task 1, the BiGRU with attention [2, 4] reached 70.68 ± 0.76 kW RMSE. Window ridge regression [31] reached 68.78 kW RMSE. Window ridge regression [31] was stronger on the reported test period.
+In Task 1, the BiGRU with attention [2, 4] reached 70.68 ± 0.76 kW RMSE. Window ridge regression [28] reached 68.78 kW RMSE. Window ridge regression [28] was stronger on the reported test period.
 
-In Task 2, the LSTM encoder-decoder with attention [3, 4] predicts five future loads at t+1, t+2, t+3, t+4, and t+5. The report evaluates R², NSE, MAE, and RMSE. R² and NSE use the same formula, 1 - SSE / SST, so they are numerically identical. The squared Pearson correlation r² is reported separately because it measures association rather than the same error ratio [16]. Window ridge regression [31] reached 70.76 kW RMSE. The LSTM encoder-decoder with attention [3, 4] reached 73.66 ± 0.85 kW RMSE. Window ridge regression [31] was therefore the best practical model on the test period. The LSTM encoder-decoder with attention [3, 4] remains the required neural model. An ensemble with seasonal ridge regression [31], direct heads, and scheduled sampling did not beat window ridge regression [31]. The test period contains a regime shift, so these results do not establish universal superiority.
+In Task 2, the LSTM encoder-decoder with attention [3, 4] predicts five future loads at t+1, t+2, t+3, t+4, and t+5. The report evaluates R², NSE, MAE, and RMSE. R² and NSE use the same formula, 1 - SSE / SST, so they are numerically identical. The squared Pearson correlation r² is reported separately because it measures association rather than the same error ratio [16]. Window ridge regression [28] reached 70.76 kW RMSE. The LSTM encoder-decoder with attention [3, 4] reached 73.66 ± 0.85 kW RMSE. Window ridge regression [28] was therefore the best practical model on the test period. The LSTM encoder-decoder with attention [3, 4] remains the required neural model. An ensemble with seasonal ridge regression [28], direct heads, and scheduled sampling did not beat window ridge regression [28]. The test period contains a regime shift, so these results do not establish universal superiority.
 
-For Task 3 Setting A, the attentive VGG-GRU with random resized crop [7, 2, 4, 32] reached 96.11 ± 0.16 percent exact match with 6.20M trainable parameters. This result uses seeds 0, 1, and 2. Setting A uses an oracle crop, so it does not include the full difficulty of locating the digit string in the original image.
+For Task 3 Setting A, the attentive VGG-GRU with random resized crop [7, 2, 4, 29] reached 96.11 ± 0.16 percent exact match with 6.20M trainable parameters. This result uses seeds 0, 1, and 2. Setting A uses an oracle crop, so it does not include the full difficulty of locating the digit string in the original image.
 
-For Setting B, the ResNet-18 GRU [6] reached 81.60 ± 0.58 percent exact match with 12.87M trainable parameters. This result also uses seeds 0, 1, and 2. The Improved VGG-GRU [7, 2, 4, 8, 32] lower-budget reference reached 79.20 ± 0.87 percent with 6.39M parameters. ResNet-18 GRU (narrow) [6] reached 81.45 percent with 6.39M parameters and one seed, seed 0. It provides a promising conditional comparison at a matched budget. ResNet-18 GRU (narrow) [6], Improved VGG-GRU (wide) [7, 2, 4, 8, 32], VGG with SS2D Mamba mixer [7, 12], VGG with BiGRU mixer (SS2D control) [7, 2], VGG with zigzag Mamba mixer [7, 13], VGG with BiGRU mixer (zigzag control) [7, 2], and Improved VGG-GRU with CTC loss [7, 2, 4, 8, 9, 32] use one seed. These results do not establish training-seed stability.
+For Setting B, the ResNet-18 GRU [6] reached 81.60 ± 0.58 percent exact match with 12.87M trainable parameters. This result also uses seeds 0, 1, and 2. The Improved VGG-GRU [7, 2, 4, 8, 29] lower-budget reference reached 79.20 ± 0.87 percent with 6.39M parameters. ResNet-18 GRU (narrow) [6] reached 81.45 percent with 6.39M parameters and one seed, seed 0. It provides a promising conditional comparison at a matched budget. ResNet-18 GRU (narrow) [6], Improved VGG-GRU (wide) [7, 2, 4, 8, 29], VGG with SS2D Mamba mixer [7, 12], VGG with BiGRU mixer (SS2D control) [7, 2], VGG with zigzag Mamba mixer [7, 13], VGG with BiGRU mixer (zigzag control) [7, 2], and Improved VGG-GRU with CTC loss [7, 2, 4, 8, 9, 29] use one seed. These results do not establish training-seed stability.
 
-The Setting B validation split is easy and saturated. Exact match is about 93.4 to 93.8 percent across the variants. Test gains are therefore exploratory rather than confirmed improvements. Bootstrap intervals measure image-sampling uncertainty, not training-seed uncertainty [19].
+The Setting B validation split is easy and saturated. Exact match is about 93.4 to 93.8 percent across the variants. Test gains are therefore exploratory rather than confirmed improvements.
 
-Overall, the report supports window ridge regression [31] as the strongest practical model for Task 2, the LSTM encoder-decoder with attention [3, 4] as the required neural forecaster, the attentive VGG-GRU with random resized crop [7, 2, 4, 32] for oracle-crop recognition, and the ResNet-18 GRU [6] as the strongest tested Setting B model at its larger budget. The main limitations are the Task 2 regime shift, the oracle crop in Setting A, the saturated validation split, and the one-seed design of the newer experiments.
+Overall, the report supports window ridge regression [28] as the strongest practical model for Task 2, the LSTM encoder-decoder with attention [3, 4] as the required neural forecaster, the attentive VGG-GRU with random resized crop [7, 2, 4, 29] for oracle-crop recognition, and the ResNet-18 GRU [6] as the strongest tested Setting B model at its larger budget. The main limitations are the Task 2 regime shift, the oracle crop in Setting A, the saturated validation split, and the one-seed design of the newer experiments.
 
 # References
 
@@ -48,34 +48,28 @@ Overall, the report supports window ridge regression [31] as the strongest pract
 
 [16] Nash JE, Sutcliffe JV. 1970. River flow forecasting through conceptual models part I. Journal of Hydrology 10(3).
 
-[17] Holm S. 1979. A simple sequentially rejective multiple test procedure. Scandinavian Journal of Statistics 6(2).
+[17] Netzer Y, Wang T, Coates A, Bissacco A, Wu B, Ng AY. 2011. Reading digits in natural images with unsupervised feature learning. NIPS Workshop on Deep Learning and Unsupervised Feature Learning.
 
-[18] Diebold FX, Mariano RS. 1995. Comparing predictive accuracy. Journal of Business and Economic Statistics 13(3).
+[18] Goodfellow IJ, Bulatov Y, Ibarz J, Arnoud S, Shet V. 2014. Multi-digit number recognition from street view imagery using deep convolutional neural networks. ICLR. arXiv 1312.6082.
 
-[19] Efron B, Tibshirani RJ. 1993. An introduction to the bootstrap. Chapman and Hall.
+[19] Trindade A. 2015. ElectricityLoadDiagrams20112014. UCI Machine Learning Repository. https://archive.ics.uci.edu/dataset/321/electricityloaddiagrams20112014
 
-[20] Netzer Y, Wang T, Coates A, Bissacco A, Wu B, Ng AY. 2011. Reading digits in natural images with unsupervised feature learning. NIPS Workshop on Deep Learning and Unsupervised Feature Learning.
+[20] Ba J, Mnih V, Kavukcuoglu K. 2015. Multiple object recognition with visual attention. ICLR.
 
-[21] Goodfellow IJ, Bulatov Y, Ibarz J, Arnoud S, Shet V. 2014. Multi-digit number recognition from street view imagery using deep convolutional neural networks. ICLR. arXiv 1312.6082.
+[21] Kumar S, Byrne W. 2004. Minimum Bayes-risk decoding for statistical machine translation. HLT-NAACL.
 
-[22] Trindade A. 2015. ElectricityLoadDiagrams20112014. UCI Machine Learning Repository. https://archive.ics.uci.edu/dataset/321/electricityloaddiagrams20112014
+[22] Xu K et al. 2015. Show, attend and tell: neural image caption generation with visual attention. ICML.
 
-[23] Ba J, Mnih V, Kavukcuoglu K. 2015. Multiple object recognition with visual attention. ICLR.
+[23] Shi B, Bai X, Yao C. 2017. An end-to-end trainable neural network for image-based sequence recognition and its application to scene text recognition. IEEE TPAMI 39(11).
 
-[24] Kumar S, Byrne W. 2004. Minimum Bayes-risk decoding for statistical machine translation. HLT-NAACL.
+[24] Lai G, Chang WC, Yang Y, Liu H. 2018. Modeling long- and short-term temporal patterns with deep neural networks. SIGIR.
 
-[25] Xu K et al. 2015. Show, attend and tell: neural image caption generation with visual attention. ICML.
+[25] Williams RJ, Zipser D. 1989. A learning algorithm for continually running fully recurrent neural networks. Neural Computation 1(2).
 
-[26] Shi B, Bai X, Yao C. 2017. An end-to-end trainable neural network for image-based sequence recognition and its application to scene text recognition. IEEE TPAMI 39(11).
+[26] Ioffe S, Szegedy C. 2015. Batch normalization: accelerating deep network training by reducing internal covariate shift. ICML.
 
-[27] Lai G, Chang WC, Yang Y, Liu H. 2018. Modeling long- and short-term temporal patterns with deep neural networks. SIGIR.
+[27] Srivastava N, Hinton G, Krizhevsky A, Sutskever I, Salakhutdinov R. 2014. Dropout: a simple way to prevent neural networks from overfitting. JMLR 15.
 
-[28] Williams RJ, Zipser D. 1989. A learning algorithm for continually running fully recurrent neural networks. Neural Computation 1(2).
+[28] Hoerl AR, Kennard RW. 1970. Ridge regression biased estimation for nonorthogonal problems. Technometrics.
 
-[29] Ioffe S, Szegedy C. 2015. Batch normalization: accelerating deep network training by reducing internal covariate shift. ICML.
-
-[30] Srivastava N, Hinton G, Krizhevsky A, Sutskever I, Salakhutdinov R. 2014. Dropout: a simple way to prevent neural networks from overfitting. JMLR 15.
-
-[31] Hoerl AR, Kennard RW. 1970. Ridge regression biased estimation for nonorthogonal problems. Technometrics.
-
-[32] Szegedy C et al. 2016. Rethinking the inception architecture for computer vision. CVPR.
+[29] Szegedy C et al. 2016. Rethinking the inception architecture for computer vision. CVPR.

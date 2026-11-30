@@ -2,7 +2,7 @@
 
 ### 1.1. Dataset Description
 
-This task uses the ElectricityLoadDiagrams20112014 dataset from the UCI Machine Learning Repository [22]. The raw file is `LD2011_2014.txt`. It contains electricity load measurements from 370 customers. Each customer attribute is named from MT_001 to MT_370. The reported unit is kW per 15-minute interval.
+This task uses the ElectricityLoadDiagrams20112014 dataset from the UCI Machine Learning Repository [19]. The raw file is `LD2011_2014.txt`. It contains electricity load measurements from 370 customers. Each customer attribute is named from MT_001 to MT_370. The reported unit is kW per 15-minute interval.
 
 The raw file contains 140256 observations from 2011-01-01 00:15:00 to 2015-01-01 00:00:00. It uses semicolon separators and decimal commas. The first column contains quoted timestamps.
 
@@ -75,11 +75,11 @@ EQ score_l = vᵀ tanh(W_q q + W_k k_l)
 
 The resulting context vector summarizes the parts of the week that receive the highest attention. The prediction head receives the final recurrent state, the attention context, and flattened target features. It applies LayerNorm, a linear layer, GELU activation, dropout, and a final linear layer. The output is a standardized residual.
 
-The model also includes a linear highway. This component maps the standardized target window and flattened target features directly to the forecast. The result is added to the neural output. The recurrent network therefore learns a nonlinear correction on top of a full-window linear forecast. This design is related to the linear component in LSTNet [27].
+The model also includes a linear highway. This component maps the standardized target window and flattened target features directly to the forecast. The result is added to the neural output. The recurrent network therefore learns a nonlinear correction on top of a full-window linear forecast. This design is related to the linear component in LSTNet [24].
 
 The main neural comparison is the BiGRU [2] with the same hidden size and prediction head but without temporal attention. Both neural models use 64 hidden units per direction, two recurrent layers, dropout of 0.2, and a head dimension of 128.
 
-The deterministic baselines repeat the latest value, the corresponding value from the previous day, or the corresponding value from the previous week. Seasonal ridge regression [31] uses engineered target and seasonal features. Window ridge regression [31] uses the full 168-hour target window and provides a strong linear comparison.
+The deterministic baselines repeat the latest value, the corresponding value from the previous day, or the corresponding value from the previous week. Seasonal ridge regression [28] uses engineered target and seasonal features. Window ridge regression [28] uses the full 168-hour target window and provides a strong linear comparison.
 
 TABLE Table 4. Task 1 model configurations
 
@@ -88,8 +88,8 @@ TABLE Table 4. Task 1 model configurations
 | Persistence | Deterministic baseline | 168 hours | 0 | n/a | Latest observed value |
 | Seasonal daily | Deterministic baseline | 168 hours | 0 | n/a | Previous-day seasonal value |
 | Seasonal weekly | Deterministic baseline | 168 hours | 0 | n/a | Previous-week seasonal value |
-| Seasonal ridge regression [31] | Regularized linear baseline | 168 hours | 14 | 3 | Engineered target and seasonal features |
-| Window ridge regression [31] | Regularized linear baseline | 168 hours | 176 | 3 | Full target window |
+| Seasonal ridge regression [28] | Regularized linear baseline | 168 hours | 14 | 3 | Engineered target and seasonal features |
+| Window ridge regression [28] | Regularized linear baseline | 168 hours | 176 | 3 | Full target window |
 | BiGRU [2] | Two-layer recurrent model | 168 hours | 122261 | 3 | Hidden size 64 and no attention |
 | BiGRU with attention [4] | Two-layer recurrent model | 168 hours | 171925 | 3 | Hidden size 64 and additive attention |
 
@@ -116,17 +116,17 @@ TABLE Table 5. Task 1 test results for the t+2 forecast
 | Persistence | 0 | n/a | 0.2710 ± 0.0000 | 0.2710 ± 0.0000 | 0.4036 ± 0.0000 | 127.97 ± 0.00 | 199.51 ± 0.00 |
 | Seasonal daily | 0 | n/a | 0.8379 ± 0.0000 | 0.8379 ± 0.0000 | 0.8439 ± 0.0000 | 49.84 ± 0.00 | 94.08 ± 0.00 |
 | Seasonal weekly | 0 | n/a | 0.7946 ± 0.0000 | 0.7946 ± 0.0000 | 0.8011 ± 0.0000 | 65.14 ± 0.00 | 105.91 ± 0.00 |
-| Seasonal ridge regression [31] | 14 | 3 | 0.8853 ± 0.0000 | 0.8853 ± 0.0000 | 0.8853 ± 0.0000 | 46.53 ± 0.00 | 79.14 ± 0.00 |
-| Window ridge regression [31] | 176 | 3 | 0.9134 ± 0.0000 | 0.9134 ± 0.0000 | 0.9135 ± 0.0000 | 39.68 ± 0.00 | 68.78 ± 0.00 |
+| Seasonal ridge regression [28] | 14 | 3 | 0.8853 ± 0.0000 | 0.8853 ± 0.0000 | 0.8853 ± 0.0000 | 46.53 ± 0.00 | 79.14 ± 0.00 |
+| Window ridge regression [28] | 176 | 3 | 0.9134 ± 0.0000 | 0.9134 ± 0.0000 | 0.9135 ± 0.0000 | 39.68 ± 0.00 | 68.78 ± 0.00 |
 | BiGRU [2] | 122261 | 3 | 0.9102 ± 0.0009 | 0.9102 ± 0.0009 | 0.9113 ± 0.0012 | 39.97 ± 0.35 | 70.01 ± 0.35 |
 | BiGRU with attention [4] | 171925 | 3 | 0.9085 ± 0.0020 | 0.9085 ± 0.0020 | 0.9102 ± 0.0016 | 40.15 ± 0.32 | 70.68 ± 0.76 |
 
-Window ridge regression [31] is the strongest practical model on the test period. It has the highest test R² at 0.9134 and the lowest test RMSE at 68.78 kW. BiGRU [2] has an RMSE of 70.01 kW. BiGRU with attention [4] has an RMSE of 70.68 kW.
+Window ridge regression [28] is the strongest practical model on the test period. It has the highest test R² at 0.9134 and the lowest test RMSE at 68.78 kW. BiGRU [2] has an RMSE of 70.01 kW. BiGRU with attention [4] has an RMSE of 70.68 kW.
 
 The neural models outperform the simple seasonal baselines. Seasonal daily has an RMSE of 94.08 kW. Seasonal weekly has an RMSE of 105.91 kW. Persistence has an RMSE of 199.51 kW. This result shows that the recent 168-hour history contains useful information beyond a single daily or weekly reference.
 
 The attention mechanism does not improve the test result in this setting. BiGRU [2] has slightly higher test R² and lower test RMSE than BiGRU with attention [4]. The difference is small relative to the seed variation, but the observed test results do not support an advantage for attention.
 
-Validation performance differs from test performance. BiGRU with attention [4] has a validation RMSE of 76.16 kW and a validation R² of 0.9288. BiGRU [2] has a validation RMSE of 76.44 kW. Window ridge regression [31] has a validation RMSE of 84.37 kW. Thus, the neural models perform better on the validation period, while Window ridge regression [31] performs better on the test period.
+Validation performance differs from test performance. BiGRU with attention [4] has a validation RMSE of 76.16 kW and a validation R² of 0.9288. BiGRU [2] has a validation RMSE of 76.44 kW. Window ridge regression [28] has a validation RMSE of 84.37 kW. Thus, the neural models perform better on the validation period, while Window ridge regression [28] performs better on the test period.
 
-Window ridge regression [31] is therefore the best practical model for the Task 1 test period. BiGRU with attention [4] remains the required neural comparison, but it is not the overall winner.
+Window ridge regression [28] is therefore the best practical model for the Task 1 test period. BiGRU with attention [4] remains the required neural comparison, but it is not the overall winner.
