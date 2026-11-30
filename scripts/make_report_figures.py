@@ -91,12 +91,8 @@ DISPLAY_CM = {  # width of each figure in the report, as set in build_report.py
     "fig_dataset_overview": 15.0,
     "fig_task2_horizon": 15.2,
     "fig_task2_forecast": 15.2,
-    "fig_task2_attn": 13.0,
-    "fig_task2_cond": 15.2,
     "fig_task2_days": 15.2,
     "fig_task3_length": 14.0,
-    "fig_task3_forest": 14.0,
-    "fig_task3_valtest": 13.0,
     "fig_task3_decoding": 15.0,
 }
 
@@ -156,68 +152,39 @@ def timeline(R: Path, out: Path) -> None:
     save(fig, out, "fig_timeline")
 
 
-def task2_cond(R: Path, out: Path) -> None:
-    t = pd.read_csv(R / "improve/task2_analysis/conditional_rmse.csv")
-    keep = {
-        "h": "horizon",
-        "part_of_day": "part of day",
-        "daytype": "day type",
-        "level": "load level",
-        "vol": "volatility",
-        "dev_week": "dev. from last week",
-        "season": "season",
-    }
-    t = t[t.cond.isin(keep)].copy()
-    t["value"] = t.value.astype(str)
-    t["label"] = [f"{keep[c]} = {v}" for c, v in zip(t.cond, t.value, strict=True)]
-    t["order"] = t.cond.map({k: i for i, k in enumerate(keep)})
-    labels = t.drop_duplicates("label").sort_values(["order", "value"]).label.tolist()
-    ypos = {lab: len(labels) - 1 - i for i, lab in enumerate(labels)}
-    fig, axes = plt.subplots(1, 2, figsize=fs("fig_task2_cond", 8.4, 6.6), sharey=True)
-    for ax, sp in zip(axes, ("val", "test"), strict=True):
-        d = t[t.split == sp].copy()
-        y = d.label.map(ypos).to_numpy()
-        col = np.where(d.deep_wins, C["green"], np.where(d.ridge_wins, C["red"], C["grey"]))
-        ax.hlines(y, d.ci_low, d.ci_high, color=col, lw=1.6)
-        ax.scatter(d.mse_diff_att_minus_ridge, y, color=col, s=16, zorder=3)
-        ax.axvline(0, color=INK, lw=0.8)
-        ax.set_title("validation" if sp == "val" else "test", fontsize=10)
-        ax.set_xlabel(
-            "MSE difference (kW²), neural model minus window ridge\nnegative means the neural model is better"
-        )
-        ax.set_xlim(-9000, 6000)
-    axes[0].set_yticks(list(ypos.values()))
-    axes[0].set_yticklabels(list(ypos.keys()), fontsize=9)
-    fig.suptitle(
-        "Where the neural model beats the window ridge (green) or loses (red), 95% block bootstrap",
-        fontsize=10,
-    )
-    save(fig, out, "fig_task2_cond")
+def _daily_rmse(f: Path) -> pd.Series:
+    """Daily RMSE over all five horizons, grouped by the date of the target hour."""
+    z = np.load(f)
+    t = pd.DatetimeIndex(z["hour"])
+    rows = [
+        (t + pd.Timedelta(hours=k + 1)).normalize() for k in range(z["y_true"].shape[1])
+    ]  # target time of each horizon
+    day = np.concatenate([r.values for r in rows])
+    se = ((z["y_pred"] - z["y_true"]) ** 2).T.ravel()
+    g = pd.Series(se).groupby(day)
+    full = g.size() >= 60  # skip the partial first and last test days
+    return (g.mean() ** 0.5)[full]
 
 
 def task2_days(R: Path, out: Path) -> None:
-    d = pd.read_csv(R / "improve/task2_analysis/daily.csv")
-    d = d[d.split == "test"].copy()
-    d["gap"] = d.se_att - d.se_ridge
-    top = d.reindex(d.gap.abs().sort_values(ascending=False).index).head(10).sort_values("day")
+    """Test days with the largest RMSE gap between Window ridge regression and the LSTM encoder-decoder."""
+    best = _best_ts_seed(R)
+    runs = R / "phase1/runs/task2"
+    ridge = _daily_rmse(
+        runs / "ridge_window" / f"seed{best.get('ridge_window', 0)}" / "pred_test.npz"
+    )
+    lstm = _daily_rmse(runs / "seq2seq" / f"seed{best['seq2seq']}" / "pred_test.npz")
+    dt = pd.read_csv(R / "improve/task2_analysis/daily.csv")
+    dt = dt[dt.split == "test"].set_index("day").daytype
+    d = pd.DataFrame({"ridge": ridge, "lstm": lstm}).dropna()
+    d["day"] = d.index.strftime("%Y-%m-%d")
+    d["daytype"] = d.day.map(dt)
+    top = d.reindex((d.lstm - d.ridge).abs().sort_values(ascending=False).index).head(10)
+    top = top.sort_values("day")
     fig, ax = plt.subplots(figsize=fs("fig_task2_days", 7.4, 3.4))
     x = np.arange(len(top))
-    ax.bar(
-        x - 0.2,
-        top.rmse_ridge,
-        0.4,
-        color=PASTEL["orange"],
-        label="Window ridge regression",
-        **EDGE,
-    )
-    ax.bar(
-        x + 0.2,
-        top.rmse_att,
-        0.4,
-        color=PASTEL["blue"],
-        label="LSTM encoder-decoder with attention",
-        **EDGE,
-    )
+    ax.bar(x - 0.2, top.ridge, 0.4, color=PASTEL["orange"], label="Window ridge regression", **EDGE)
+    ax.bar(x + 0.2, top.lstm, 0.4, color=PASTEL["blue"], label="LSTM encoder-decoder", **EDGE)
     ax.set_xticks(x)
     ax.set_xticklabels(
         [f"{a[5:]}\n{b}" for a, b in zip(top.day, top.daytype, strict=True)], fontsize=8.5
@@ -234,7 +201,6 @@ TS_NAMES = {
     "ridge": "Seasonal ridge regression",
     "ridge_window": "Window ridge regression",
     "seq2seq": "LSTM encoder-decoder",
-    "seq2seq_attention": "LSTM encoder-decoder with attention",
 }
 TS_STYLE = {
     "persistence": (C["grey"], ":", "o"),
@@ -242,8 +208,7 @@ TS_STYLE = {
     "seasonal_weekly": ("#b07aa1", "--", "D"),
     "ridge": (C["green"], "-.", "^"),
     "ridge_window": (C["orange"], "-", "v"),
-    "seq2seq": (C["purple"], "-", "P"),
-    "seq2seq_attention": (C["blue"], "-", "o"),
+    "seq2seq": (C["blue"], "-", "o"),
 }
 
 
@@ -287,7 +252,7 @@ def task2_forecast(R: Path, out: Path) -> None:
     runs = R / "phase1/runs/task2"
     models = [m for m in TS_NAMES if m != "seasonal_daily" and (runs / m).exists()]
     p = {m: np.load(runs / m / f"seed{best.get(m, 0)}" / "pred_test.npz") for m in models}
-    ref = p["seq2seq_attention"]
+    ref = p["seq2seq"]
     hours = pd.DatetimeIndex(ref["hour"])
     n, k = len(hours), 1  # horizon t+2
     w = slice(n // 2, n // 2 + 24 * 7)
@@ -314,23 +279,6 @@ def task2_forecast(R: Path, out: Path) -> None:
         bbox_to_anchor=(0.5, 0.095),
     )
     save(fig, out, "fig_task2_forecast")
-
-
-def task2_attn(R: Path, out: Path) -> None:
-    """Mean decoder attention over the 168 input hours for each horizon (best run)."""
-    bs = _best_ts_seed(R)["seq2seq_attention"]
-    a = np.load(R / f"phase1/runs/task2/seq2seq_attention/seed{bs}/pred_test.npz")["attention"]
-    a = a.astype(np.float32).mean(0)  # (H, L)
-    L = a.shape[-1]
-    fig, ax = plt.subplots(figsize=fs("fig_task2_attn", 10, 2.9))
-    im = ax.imshow(a, aspect="auto", cmap="Blues", extent=(L - 0.5, -0.5, a.shape[0] + 0.5, 0.5))
-    ax.set_yticks(range(1, a.shape[0] + 1))
-    ax.set_yticklabels([f"t+{h}" for h in range(1, a.shape[0] + 1)], fontsize=10)
-    ax.set_xlabel("hours before the forecast origin", fontsize=11)
-    ax.set_ylabel("forecast step", fontsize=11)
-    ax.grid(False)
-    fig.colorbar(im, ax=ax, label="mean attention weight")
-    save(fig, out, "fig_task2_attn")
 
 
 OCR_BASE = {  # Setting A baselines, best run each
@@ -434,106 +382,6 @@ def dataset_overview(R: Path, out: Path) -> None:
     save(fig, out, "fig_dataset_overview")
 
 
-def forest(R: Path, out: Path) -> None:
-    t = pd.read_csv(R / "improve/phaseB_tests.csv")
-    t = t[t.metric == "exact_match"].copy()
-    t["label"] = (
-        t.variant.map(nm)
-        + "\nvs "
-        + t.control.map(nm)
-        + "\n(seeds "
-        + t.seeds.astype(str).str.replace(",", "+")
-        + ", params x"
-        + t.param_ratio.round(2).astype(str)
-        + ")"
-    )
-    t = t.iloc[::-1].reset_index(drop=True)
-    fig, ax = plt.subplots(figsize=fs("fig_task3_forest", 7.2, 4.6))
-    y = np.arange(len(t))
-    multi = t.seeds.astype(str).str.len() > 1
-    col = np.where(multi, C["blue"], C["orange"])
-    ax.hlines(y, t.ci_low * 100, t.ci_high * 100, color=col, lw=2)
-    ax.scatter(t["diff"] * 100, y, color=col, s=24, zorder=3)
-    ax.axvline(0, color=INK, lw=0.8)
-    ax.set_yticks(y)
-    ax.set_yticklabels(t.label, fontsize=8.5)
-    ax.set_xlabel("difference in exact match (percentage points), 95% paired image bootstrap")
-    ax.scatter([], [], color=C["blue"], label="three seeds averaged")
-    ax.scatter([], [], color=C["orange"], label="one seed (seed 0)")
-    ax.legend(frameon=False, loc="lower right", fontsize=9)
-    save(fig, out, "fig_task3_forest")
-
-
-def valtest(R: Path, out: Path) -> None:
-    e = pd.read_csv(R / "improve/extra_metrics_task3_by_seed.csv")
-    b = e[(e.setting == "B_whole_image") & e.seed.astype(str).str.isdigit()].copy()
-    b["seed"] = b.seed.astype(int)
-    tt = b[b.split == "test"]
-    best = {
-        n: int(g.loc[g.exact_match.idxmax(), "seed"]) for n, g in tt.groupby("variant")
-    }  # best run
-    b = b[b.seed == b.variant.map(best)]
-    v = b[b.split == "val"].set_index("variant").exact_match * 100
-    t = b[b.split == "test"].set_index("variant").exact_match * 100
-    names = [n for n in t.index if n in v.index]
-    top = [n for n in names if t[n] >= 78]
-    low = [n for n in names if n not in top]
-    fig, axes = plt.subplots(2, 1, figsize=fs("fig_task3_valtest", 7.6, 8.4))
-    ax = axes[0]
-    ax.scatter([v[n] for n in low], [t[n] for n in low], color=C["blue"], s=26, zorder=3)
-    offs_low = {  # (dx, dy, ha) in points. The baselines sit in one cluster near 72 percent
-        "multihead_CNN": (7, -3, "left"),
-        "I5": (7, -3, "left"),
-        "I2": (0, 7, "center"),
-        "I4": (7, -3, "left"),
-        "I1": (7, -3, "left"),
-    }
-    for n in low:
-        if n in offs_low:
-            dx, dy, ha = offs_low[n]
-            ax.annotate(nm(n), (v[n], t[n]), textcoords="offset points", xytext=(dx, dy), ha=ha)
-    ax.annotate(
-        "baselines and label smoothing (about 72%)",
-        (92.7, 71.8),
-        textcoords="offset points",
-        xytext=(25, -30),
-        ha="left",
-        arrowprops={"arrowstyle": "-", "color": INK, "lw": 0.6},
-    )
-    ax.scatter([v[n] for n in top], [t[n] for n in top], color=C["orange"], s=26, zorder=3)
-    ax.annotate("models of panel (b)", (93.62, 80.6), textcoords="offset points",
-                xytext=(-8, -3), ha="right")  # fmt: skip
-    ax.set_ylim(67.5, 83.5)
-    ax.set_xlim(91.65, 94.3)
-    tag(ax, "(a)")
-    ax.set_xlabel("validation exact match (%)")
-    ax.set_ylabel("test exact match (%)")
-    ax = axes[1]
-    ax.scatter([v[n] for n in top], [t[n] for n in top], color=C["orange"], s=30, zorder=3)
-    offs = {  # (dx, dy, ha) in points
-        "B4_ResNet18": (-8, -3, "right"),
-        "R18-L": (-8, -3, "right"),
-        "B5_CTC_aux": (-8, -3, "right"),
-        "I6": (-6, 5, "right"),
-        "SS2D_ctrl": (-8, -6, "right"),
-        "VGG-H": (8, -3, "left"),
-        "Zigzag": (8, -3, "left"),
-        "Zigzag_ctrl": (-7, 5, "right"),
-        "SS2D": (8, -3, "left"),
-        "I6+5crop": (8, -3, "left"),
-    }
-    for n in top:
-        dx, dy, ha = offs.get(n, (8, -3, "left"))
-        ax.annotate(nm(n), (v[n], t[n]), textcoords="offset points", xytext=(dx, dy), ha=ha)
-    ax.set_xlim(92.7, 94.1)
-    ax.set_ylim(78.9, 82.3)
-    tag(ax, "(b)")
-    ax.set_xlabel("validation exact match (%)")
-    ax.set_ylabel("test exact match (%)")
-    fig.tight_layout(h_pad=1.5)
-    save(fig, out, "fig_task3_valtest")
-
-
 def decoding(R: Path, out: Path) -> None:
     d = pd.read_csv(R / "phase1/task3_metrics_by_seed.csv")
     keep = {
@@ -577,14 +425,10 @@ def main() -> None:
     for f in (
         dataset_overview,
         timeline,
-        task2_cond,
         task2_days,
         task2_horizon,
         task2_forecast,
-        task2_attn,
         task3_length,
-        forest,
-        valtest,
         decoding,
     ):
         f(R, out)

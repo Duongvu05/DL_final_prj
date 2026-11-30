@@ -20,7 +20,7 @@ import pandas as pd
 R = Path(sys.argv[1])
 DRY = "--dry" in sys.argv
 DOCS = Path("docs/report")
-FILES = ["part1.md", "task1.md", "task2.md", "task3.md", "conclusion_refs.md"]
+FILES = ["part1.md", "task2.md", "task3.md", "conclusion_refs.md"]
 
 cands: list[tuple[str, np.ndarray, float]] = []  # (label, per-seed values, best value)
 

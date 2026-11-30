@@ -44,9 +44,9 @@ The decoder predicts the next output from its current state, the previous output
 
 EQ p(y_k | y_(<k), x) = Decoder(y_(k-1), state_(k-1), encoder_states)
 
-Teacher forcing provides the true previous output during training [28]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
+Teacher forcing provides the true previous output during training [18]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
 
-The LSTM encoder-decoder with attention [4] receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
+The LSTM encoder-decoder [3] receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
 
 FIG fig_generic_encdec | Figure 1. Encoder-decoder with attention. Green boxes are encoder states, orange boxes are decoder states and red boxes are outputs. The dashed arrow shows the context vector that attention builds from all encoder states for each decoder step.
 
@@ -84,7 +84,7 @@ The final prediction adds the predicted residual to the base.
 
 EQ ŷ(t+h) = b(t+h) + r̂(t+h)
 
-This design lets the LSTM encoder-decoder with attention [4] focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [27].
+This design lets the LSTM encoder-decoder [3] focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [17].
 
 For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and t+5. Each horizon has its own future target features and horizon representation.
 
@@ -92,17 +92,17 @@ For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and
 
 Image-to-sequence recognition first converts an image into visual features. A convolutional neural network extracts edges, curves, and digit parts. Later layers combine these patterns into higher-level features.
 
-A VGG-style encoder uses repeated convolutional blocks and spatial pooling [7]. Batch normalization can stabilize activations [29]. The feature map contains a vector at each spatial position. Flattening the map produces visual tokens in raster order.
+A VGG-style encoder uses repeated convolutional blocks and spatial pooling [6]. Batch normalization can stabilize activations [19]. The feature map contains a vector at each spatial position. Flattening the map produces visual tokens in raster order.
 
-A ResNet encoder uses residual connections [6]. These connections provide a shorter path for gradients and support deeper feature extraction. A stride-1 convolutional stem with controlled downsampling can preserve spatial detail.
+A ResNet encoder uses residual connections [5]. These connections provide a shorter path for gradients and support deeper feature extraction. A stride-1 convolutional stem with controlled downsampling can preserve spatial detail.
 
 The feature map becomes a token map. Each token represents an image region. Learned row and column embeddings add two-dimensional position information.
 
-A spatial transformer can normalize the input before CNN processing [8]. A localization CNN predicts six affine parameters. The transformation can translate, scale, rotate, or shear the image. Bilinear sampling creates the transformed image. Identity initialization starts from the unwarped input. The transformation is learned through the recognition loss.
+A spatial transformer can normalize the input before CNN processing [7]. A localization CNN predicts six affine parameters. The transformation can translate, scale, rotate, or shear the image. Bilinear sampling creates the transformed image. Identity initialization starts from the unwarped input. The transformation is learned through the recognition loss.
 
 The recurrent decoder attends to the token map for each digit. Its query comes from the current decoder state. The attention weights create a soft spatial selection. This supports variable-length digit strings when the decoder also predicts an end condition or a length.
 
-Dropout randomly removes activations during training [30]. This reduces reliance on a single feature path in convolutional, recurrent, and fully connected layers.
+Dropout randomly removes activations during training [20]. This reduces reliance on a single feature path in convolutional, recurrent, and fully connected layers.
 
 ## Beam Search and CTC
 
@@ -112,13 +112,9 @@ EQ P(y_1:L | x) = ∏_(k=1)^L P(y_k | y_(<k), x)
 
 Greedy decoding selects the most likely token at each step. This choice may not produce the most likely complete sequence. Beam search keeps several partial sequences and retains the strongest candidates. Length-aware scoring helps control bias toward short or long outputs.
 
-Connectionist temporal classification provides another sequence recognition approach [9]. A CTC model produces frame-level distributions with a blank symbol. Repeated labels are merged and blanks are removed during decoding. CTC sums the probabilities of valid alignments between input frames and output labels.
+Connectionist temporal classification provides another sequence recognition approach [8]. A CTC model produces frame-level distributions with a blank symbol. Repeated labels are merged and blanks are removed during decoding. CTC sums the probabilities of valid alignments between input frames and output labels.
 
 CTC does not require a target position for every input frame. Its alignment is mainly monotonic. An autoregressive attention decoder can model richer dependencies but may suffer from exposure bias. The two approaches therefore provide complementary design choices.
-
-## Selective State Space Models
-
-Selective state space models such as Mamba use input-dependent state transitions to retain useful information while processing long sequences efficiently [10]. Vision variants apply state space mixing across image tokens with different scan orders, including two-dimensional and zigzag arrangements [11, 12, 13, 14].
 
 ## Evaluation Metrics
 
@@ -136,7 +132,7 @@ R² compares prediction error with variation around the mean target.
 
 EQ R² = 1 - SSE / SST
 
-NSE uses the same expression in this report [16].
+NSE uses the same expression in this report [10].
 
 EQ NSE = 1 - SSE / SST
 

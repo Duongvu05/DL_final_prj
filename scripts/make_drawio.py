@@ -77,7 +77,7 @@ class Diagram:
 def task2() -> None:
     d = Diagram("fig_task2_arch", 1300, 780)
     d.box(
-        "Task 2. Residual attentive LSTM encoder-decoder, five forecasts t+1 to t+5",
+        "Task 2. Residual LSTM encoder-decoder, five forecasts t+1 to t+5",
         20,
         10,
         900,
@@ -85,31 +85,22 @@ def task2() -> None:
         "title",
     )
     x_in = d.box(
-        "Past window x\n[B, 168, 11]\nstandardized y, y(s-24), y(s-48), y(s-168)\nand 7 calendar channels",
+        "Past window x\n[B, 168, 11]\nstandardized y, y(s-24), y(s-48),\ny(s-168)\nand 7 calendar channels",
         20,
         70,
-        230,
+        265,
         95,
         "in",
     )
     enc = d.box(
-        "LSTM encoder\n2 layers, hidden 64, dropout 0.2\noutputs [B, 168, 64]\nfinal (h, c) of the top layer",
+        "LSTM encoder\n2 layers, hidden 64, dropout 0.2\nreads the 168-hour window\nfinal (h, c) of the top layer",
         310,
         70,
         240,
         95,
         "enc",
     )
-    att = d.box(
-        "Additive attention (Bahdanau)\nscore = vᵀ tanh(W_q h + W_k enc), softmax over the 168 input hours\ncontext [B, 64] at every step, attention map [B, 5, 168]",
-        640,
-        70,
-        560,
-        95,
-        "att",
-    )
     d.edge(x_in, enc)
-    d.edge(enc, att, "encoder keys and values")
     grp = d.box(
         "LSTM decoder, one LSTMCell (hidden 64) unrolled over five steps",
         290,
@@ -135,9 +126,8 @@ def task2() -> None:
     )
     d.edge(ins, grp)
     d.edge(enc, grp, "initial (h, c)")
-    d.edge(att, grp, "context")
     heads = d.box(
-        "Output layer Linear([h_k, context_k]) gives the standardized residual r̂ for t+1 ... t+5, shape [B, 5]",
+        "Output layer Linear(h_k) gives the standardized residual r̂ for t+1 ... t+5, shape [B, 5]",
         290,
         445,
         930,
@@ -166,85 +156,11 @@ def task2() -> None:
     d.edge(base, plus)
     d.edge(plus, out)
     d.box(
-        "Loss. Mean squared error on the standardized residuals, equal weight on the five steps. AdamW, learning rate 5e-4, batch size 128, up to 60 epochs. Parameters 110,033 with attention and 76,945 without.",
+        "Loss. Mean squared error on the standardized residuals, equal weight on the five steps. AdamW, learning rate 5e-4, batch size 128, up to 60 epochs. 76,945 parameters.",
         20,
         690,
         1180,
         40,
-        "note",
-    )
-    d.save()
-
-
-def task1() -> None:
-    d = Diagram("fig_task1_arch", 1300, 560)
-    d.box("Task 1. Residual attentive BiGRU, one forecast at t+2", 20, 10, 800, 30, "title")
-    x_in = d.box(
-        "Past window x\n[B, 168, 11]\nstandardized y, y(s-24), y(s-48), y(s-168)\nand 7 calendar channels",
-        20,
-        70,
-        230,
-        95,
-        "in",
-    )
-    enc = d.box(
-        "Bidirectional GRU encoder\n2 layers, hidden 64 per direction, dropout 0.2\noutputs [B, 168, 128]\nfinal state [B, 128] (forward and backward)",
-        310,
-        70,
-        280,
-        95,
-        "enc",
-    )
-    att = d.box(
-        "Additive attention\nquery = final state, keys = 168 outputs\nscore MLP of 128 units, softmax over time\ncontext [B, 128], map [B, 168]",
-        650,
-        70,
-        280,
-        95,
-        "att",
-    )
-    tf = d.box(
-        "Target-hour features [B, 10]\ncalendar of t+2 (7)\nstandardized y(t+2-24), y(t+2-48), y(t+2-168)",
-        20,
-        225,
-        230,
-        90,
-        "in",
-    )
-    d.edge(x_in, enc)
-    d.edge(enc, att, "keys")
-    cat = d.box(
-        "Concatenate [final state, context, target-hour features]\n[B, 266]",
-        310,
-        240,
-        620,
-        55,
-        "dec",
-    )
-    d.edge(enc, cat, "final state")
-    d.edge(att, cat, "context")
-    d.edge(tf, cat)
-    head = d.box(
-        "Head. LayerNorm, Linear(266 to 128), GELU, Dropout 0.2, Linear(128 to 1)\nstandardized residual r̂ [B, 1]",
-        310,
-        345,
-        620,
-        60,
-        "out",
-    )
-    d.edge(cat, head)
-    base = d.box("Daily seasonal base\nb24 = y(t+2-24), kW [B, 1]", 20, 440, 230, 60, "in")
-    plus = d.box("+", 640, 440, 50, 50, "op")
-    out = d.box("Forecast ŷ(t+2) = b24 + r̂·σ_r + μ_r\nkW [B, 1]", 820, 435, 330, 60, "out")
-    d.edge(head, plus)
-    d.edge(base, plus)
-    d.edge(plus, out)
-    d.box(
-        "Loss mean squared error on the standardized residual. AdamW, learning rate 5e-4, batch 256, up to 50 epochs. Parameters 171,925 with attention and 122,261 without.",
-        20,
-        515,
-        1180,
-        30,
         "note",
     )
     d.save()
@@ -289,160 +205,93 @@ def generic() -> None:
 
 
 def task3() -> None:
-    d = Diagram("fig_task3_arch", 1500, 900)
-    d.box(
-        "Task 3. Image-to-sequence recognizer, CNN encoder with an attentive GRU decoder",
+    """RSTA-GRU, the proposed Task 3 model (residual spatial-transformer attentive GRU)."""
+    d = Diagram("fig_task3_arch", 1400, 720)
+    inp = d.box(
+        "Whole SVHN image, no box\nresized to 96x96\ntraining random crop 80x80\nwith random resized crop\ntest center crop 80x80\nRGB [B, 3, 80, 80]",
         20,
-        10,
-        1000,
-        30,
-        "title",
-    )
-    a = d.box(
-        "Setting A, oracle crop\nunion of the digit boxes, enlarged 1.3 times\n64x64 cache, 54x54 crop, RGB [B, 3, 54, 54]",
-        20,
-        60,
-        280,
-        85,
-        "in",
-    )
-    b = d.box(
-        "Setting B, whole image, no box\nresized to 96x96 (64x64 for the baseline)\nrandom-resized crop 80x80 in training\ncenter crop at test, RGB [B, 3, 80, 80]",
-        20,
-        170,
-        280,
-        100,
+        40,
+        250,
+        130,
         "in",
     )
     stn = d.box(
-        "Affine spatial transformer\n(improved models, identity start)\n[B, 3, 80, 80]",
-        370,
-        105,
-        220,
+        "Affine spatial transformer\nidentity start, no box labels\noutput [B, 3, 80, 80]",
+        320,
+        60,
+        240,
         90,
         "att",
     )
-    d.edge(a, stn)
-    d.edge(b, stn)
+    d.edge(inp, stn)
     cnn = d.box(
-        "CNN encoder\nVGG-BN, 4 stages (64, 128, 256, 512)\nor ResNet-18, stride-1 stem, no max-pool\nthree 2x2 reductions\nmap [B, C, 10, 10]  (7x7 for 54x54 input)",
-        660,
-        90,
-        290,
+        "ResNet-18 encoder\nstride-1 stem, no max-pool\nfour residual stages\nmap [B, 512, 10, 10]",
+        610,
+        45,
+        270,
         120,
-        "enc",
+        "main",
     )
     d.edge(stn, cnn)
     tok = d.box(
-        "Flatten, add learned row and column embeddings\ntokens [B, 100, C], C = 512",
-        1020,
-        105,
-        300,
+        "Flatten, add learned row and\ncolumn embeddings\ntokens [B, 100, 512]",
+        930,
+        60,
+        260,
         90,
         "enc",
     )
     d.edge(cnn, tok)
     dec = d.box(
-        "Attentive GRU decoder, 2 layers, hidden 256\nstep k input = [embedding(previous token) 64, context]\nadditive attention over the tokens (256), query = top hidden\ninitial state = tanh(Linear(mean token))",
-        660,
-        300,
-        400,
+        "Attentive GRU decoder, 2 layers, hidden 256\nstep k input = [embedding(previous token) 64, context]\nadditive attention over the 100 tokens, query = top hidden\ninitial state = tanh(Linear(mean token))",
+        610,
+        240,
+        440,
         110,
         "dec",
     )
     d.edge(tok, dec, "tokens")
+    ln = d.box(
+        "Length head\nLinear(512 to 5) on the mean token\nauxiliary loss, weight 0.2",
+        1100,
+        250,
+        270,
+        80,
+        "out",
+    )
+    d.edge(tok, ln, "mean token", dashed=True)
     logits = d.box(
         "Linear([h_k, context_k])\ncharacter logits [B, 6, 13]\n10 digits, SOS, EOS, PAD",
-        660,
-        450,
+        610,
         400,
+        440,
         70,
         "out",
     )
     d.edge(dec, logits)
-    ln = d.box(
-        "Length head\nLinear(C to 5) on the mean token\nauxiliary loss, weight 0.2",
-        1120,
-        300,
-        260,
-        70,
-        "out",
-    )
-    d.edge(tok, ln, "mean token", dashed=True)
     bs = d.box(
         "Beam search\nwidth 3, 5 or 10 chosen on validation\ndigits only, at most 5, then EOS",
-        660,
-        570,
-        400,
+        610,
+        510,
+        440,
         80,
         "dec",
     )
     d.edge(logits, bs)
-    pred = d.box(
-        "Predicted digit string, 1 to 5 digits\nsecondary decodings. MBR, length rescoring, DRAM right-to-left rescoring",
-        660,
-        700,
-        400,
-        70,
-        "out",
-    )
+    pred = d.box("Predicted digit string, 1 to 5 digits", 610, 630, 440, 50, "out")
     d.edge(bs, pred)
     d.box(
-        "The length head only shapes the encoder and is used by the length rescoring decoding.",
-        1120,
-        380,
-        260,
-        50,
-        "note",
-    )
-    d.box(
-        "Training. Cross-entropy with teacher forcing, label smoothing 0.05 in the improved models. AdamW, learning rate 3e-4, batch 64, 16 epochs, step decay at 10. Checkpoint chosen by validation exact match.",
+        "RSTA-GRU\n12,873,176 trainable parameters\n\nTraining\ncross-entropy with teacher forcing\nlabel smoothing 0.05 on characters and length\nrandom resized crop, area 0.70 to 1.00\nAdamW, learning rate 3e-4, batch 64\n16 epochs, step decay at epoch 10\ncheckpoint chosen by validation exact match",
         20,
-        800,
-        1360,
-        40,
+        240,
+        520,
+        260,
         "note",
-    )
-    d.box("Encoder alternatives and ablations (same decoder)", 20, 330, 560, 360, "group")
-    d.box(
-        "Improved VGG-GRU encoder\nVGG-BN, 6,391,640 parameters\n(reference)",
-        40,
-        380,
-        230,
-        60,
-        "ablate",
-    )
-    d.box(
-        "ResNet-18 GRU encoder\n12,873,176 parameters\nbest Setting B model",
-        300,
-        380,
-        250,
-        60,
-        "main",
-    )
-    d.box("ResNet-18 GRU (narrow)\n6,387,620 parameters", 40, 460, 230, 50, "ablate")
-    d.box("Improved VGG-GRU (wide)\n12,863,624 parameters", 300, 460, 250, 50, "ablate")
-    d.box(
-        "Mixer between tokens and decoder (dashed)\nSS2D Mamba four scans, 6,917,464\nzigzag Mamba snake path, 6,385,496\ncontrols BiGRU mixer, same size",
-        40,
-        530,
-        510,
-        80,
-        "ablate",
-    )
-    d.box(
-        "The CTC variant adds a CTC loss (weight 0.3) on the token columns\nfive-crop inference averages beam scores of five crops",
-        40,
-        625,
-        510,
-        55,
-        "ablate",
     )
     d.save()
 
 
 if __name__ == "__main__":
-    task1()
     task2()
     generic()
     task3()

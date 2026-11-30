@@ -3,7 +3,7 @@
 
 The cover page (first section) of the template is kept. Everything after it is replaced by the
 body generated from the Markdown subset (headings, EQ lines, TABLE and FIG tags, pipe tables,
-bullets, **bold**). Fonts follow the template (Times New Roman 13 pt, bold headings).
+bullets, **bold**). Body text is Times New Roman 12.5 pt with 1.25 line spacing, headings bold.
 
 Usage: python scripts/build_report.py --template "Final Major Assignment Report 2026.docx" \
            --out docs/report/DL_Final_Group12_Report.docx
@@ -23,23 +23,20 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 FONT = "Times New Roman"
-SECTIONS = ["part1.md", None, "task1.md", "task2.md", "task3.md", "conclusion_refs.md"]
+BODY_PT = 12.5  # body text and headings
+LINE_SPACING = 1.25
+SECTIONS = ["part1.md", None, "task2.md", "task3.md", "conclusion_refs.md"]
 FIG = {  # id -> (file, width in cm)
     "fig_generic_encdec": ("fig_generic_encdec.png", 14.5),
     "fig_timeline": ("fig_timeline.png", 14.5),
     "fig_dataset_overview": ("fig_dataset_overview.png", 15.0),
-    "fig_task1_arch": ("fig_task1_arch.png", 16.0),
     "fig_task2_arch": ("fig_task2_arch.png", 16.0),
     "fig_task2_horizon": ("fig_task2_horizon.png", 15.2),
     "fig_task2_forecast": ("fig_task2_forecast.png", 15.2),
-    "fig_task2_attn": ("fig_task2_attn.png", 13.0),
-    "fig_task2_cond": ("fig_task2_cond.png", 15.2),
     "fig_task2_days": ("fig_task2_days.png", 15.2),
     "fig_task3_examples": ("fig_task3_examples.png", 13.5),
     "fig_task3_arch": ("fig_task3_arch.png", 16.0),
     "fig_task3_length": ("fig_task3_length.png", 14.0),
-    "fig_task3_forest": ("fig_task3_forest.png", 14.0),
-    "fig_task3_valtest": ("fig_task3_valtest.png", 13.0),
     "fig_task3_decoding": ("fig_task3_decoding.png", 15.0),
 }
 LANDSCAPE_FIGS: set[str] = set()  # no landscape sections, they left half-empty pages
@@ -51,13 +48,12 @@ LABELS = {
     "Main steps": "Summary of the main steps:",
 }
 HEADINGS = {
-    "1. Task 1": "1. Task 1 – Forecasting a Single Future Time Point",  # noqa: RUF001
     "2. Task 2": "2. Task 2 – Forecasting Multiple Consecutive Future Time Points",  # noqa: RUF001
     "3. Task 3": "3. Task 3 – Image-to-Sequence Prediction",  # noqa: RUF001
 }
 
 
-def set_font(run, size=13, bold=None, italic=None) -> None:
+def set_font(run, size=BODY_PT, bold=None, italic=None) -> None:
     run.font.name = FONT
     run._element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
     run.font.size = Pt(size)
@@ -78,7 +74,7 @@ def clean(text: str) -> str:
     return text.replace("`", "")
 
 
-def add_text(par, text: str, size=13, bold=False, italic=False) -> None:
+def add_text(par, text: str, size=BODY_PT, bold=False, italic=False) -> None:
     """Runs with **bold** segments and subscripts such as x_t or h_(t-1)."""
     text = clean(text)
     for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
@@ -116,11 +112,11 @@ def add_math(par, text: str, size=12) -> None:
 
 
 def para(
-    doc, text="", size=13, bold=False, italic=False, align=None, before=0, after=6, keep=False
+    doc, text="", size=BODY_PT, bold=False, italic=False, align=None, before=0, after=6, keep=False
 ):
     p = doc.add_paragraph()
     pf = p.paragraph_format
-    pf.space_before, pf.space_after, pf.line_spacing = Pt(before), Pt(after), 1.15
+    pf.space_before, pf.space_after, pf.line_spacing = Pt(before), Pt(after), LINE_SPACING
     if keep:
         pf.keep_with_next = True
     if align is not None:
@@ -141,6 +137,38 @@ def with_arrow(h: str) -> str:
     if HIGHER_BETTER.search(h):
         return h + "\u00a0↑"
     return h
+
+
+def rank_marks(rows: list[list[str]]) -> dict[tuple[int, int], str]:
+    """Best value of each metric column in bold, second best underlined.
+
+    Only columns whose header names a metric with a known direction are ranked. Rows that share
+    the first cell of a "Setting" column are ranked together, so each setting is ranked on its own.
+    """
+    marks: dict[tuple[int, int], str] = {}
+    head = rows[0]
+    by_setting = head[0].strip().lower() == "setting"
+    groups: dict[str, list[int]] = {}
+    for i in range(1, len(rows)):
+        groups.setdefault(rows[i][0] if by_setting else "", []).append(i)
+    for j, h in enumerate(head):
+        lower = bool(LOWER_BETTER.search(h))
+        if not lower and not HIGHER_BETTER.search(h):
+            continue
+        for idx in groups.values():
+            vals = {}
+            for i in idx:
+                try:
+                    vals[i] = float(rows[i][j].replace(",", ""))
+                except (ValueError, IndexError):
+                    continue
+            order = sorted(set(vals.values()), reverse=not lower)
+            for i, v in vals.items():
+                if v == order[0]:
+                    marks[(i, j)] = "best"
+                elif len(order) > 1 and v == order[1]:
+                    marks[(i, j)] = "second"
+    return marks
 
 
 def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
@@ -169,6 +197,7 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
         j > 0 and all(num.fullmatch(r[j].strip()) for r in rows[1:] if j < len(r) and r[j].strip())
         for j in range(n)
     ]
+    marks = rank_marks(rows)
     for i, row in enumerate(rows):
         for j in range(n):
             cell = t.cell(i, j)
@@ -182,6 +211,12 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
             if i == 0:
                 txt = with_arrow(txt)
             add_text(p, txt, size, bold=(i == 0))
+            mark = marks.get((i, j))
+            for r in p.runs:
+                if mark == "best":
+                    r.bold = True
+                elif mark == "second":
+                    r.underline = True
             cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             if i == 0 or numeric[j]:  # header and number columns centered, text columns left
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -263,17 +298,17 @@ def render(doc, md: str, figdir: Path) -> None:
             if not first_part:
                 br.add_run().add_break(WD_BREAK.PAGE)
             first_part = False
-            para(doc, txt, 13, bold=True, before=6, after=8, keep=True)
+            para(doc, txt, BODY_PT, bold=True, before=6, after=8, keep=True)
         elif ln.startswith("## "):
             txt = ln[3:].strip()
             for k, v in HEADINGS.items():
                 if txt.startswith(k):
                     txt = v
-            para(doc, txt, 13, bold=True, before=10, after=6, keep=True)
+            para(doc, txt, BODY_PT, bold=True, before=10, after=6, keep=True)
         elif ln.startswith("#### "):
             para(doc, ln[5:].strip(), 12, bold=True, italic=True, before=6, after=3, keep=True)
         elif ln.startswith("### "):
-            para(doc, ln[4:].strip(), 13, bold=True, before=8, after=4, keep=True)
+            para(doc, ln[4:].strip(), BODY_PT, bold=True, before=8, after=4, keep=True)
         elif ln.startswith("EQ "):
             p = para(doc, "", align=WD_ALIGN_PARAGRAPH.CENTER, after=4)
             add_math(p, ln[3:].strip())
@@ -330,19 +365,19 @@ def render(doc, md: str, figdir: Path) -> None:
             add_table(doc, parse_table(tbl))
             continue
         elif ln.strip() in LABELS:
-            para(doc, LABELS[ln.strip()], 13, bold=True, before=4, after=2, keep=True)
+            para(doc, LABELS[ln.strip()], BODY_PT, bold=True, before=4, after=2, keep=True)
         elif ln.startswith("- "):
             p = para(doc, "", after=2)
             p.paragraph_format.left_indent = Cm(0.9)
             p.paragraph_format.first_line_indent = Cm(-0.5)
             add_text(p, "• " + ln[2:].strip())
         elif re.match(r"^\[\d+\]", ln):
-            p = para(doc, "", size=12, after=3)
+            p = para(doc, "", after=3)
             p.paragraph_format.left_indent = Cm(0.9)
             p.paragraph_format.first_line_indent = Cm(-0.9)
-            add_text(p, ln.strip(), 12)
+            add_text(p, ln.strip())
         else:
-            para(doc, ln.strip(), 13, align=WD_ALIGN_PARAGRAPH.JUSTIFY, after=6)
+            para(doc, ln.strip(), BODY_PT, align=WD_ALIGN_PARAGRAPH.JUSTIFY, after=6)
         i += 1
 
 
@@ -394,7 +429,13 @@ def main() -> None:
     for name in SECTIONS:
         if name is None:
             para(
-                doc, "Part 2: Practical Implementation", 13, bold=True, before=6, after=8, keep=True
+                doc,
+                "Part 2: Practical Implementation",
+                BODY_PT,
+                bold=True,
+                before=6,
+                after=8,
+                keep=True,
             )
             continue
         render(doc, next(it), figdir)
