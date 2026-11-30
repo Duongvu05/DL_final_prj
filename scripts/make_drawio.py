@@ -20,6 +20,7 @@ STYLES = {
     "op": "ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#555555;fontSize=13;",
     "note": "text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#444444;",
     "title": "text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;",
+    "heading": "text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#142b79;",
     "group": "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9a9a9a;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontSize=13;fontStyle=2;fontColor=#555555;",
     "ablate": "rounded=1;whiteSpace=wrap;html=1;fillColor=#f7f7f7;strokeColor=#777777;dashed=1;fontSize=12;",
     "main": "rounded=1;whiteSpace=wrap;html=1;fillColor=#e3f4e8;strokeColor=#1f6f3f;strokeWidth=3;fontSize=15;fontStyle=1;",

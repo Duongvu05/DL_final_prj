@@ -186,7 +186,20 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
         )
         lens.append(min(max(longest, head + 2, 6) + 2, 34))
     total = sum(lens)
-    widths = [Cm(width_cm * x / total) for x in lens]
+    cm = [width_cm * x / total for x in lens]
+    # never break a header word, take the room from the columns that have spare width
+    need = [
+        (max((len(w) for w in clean(rows[0][j]).split()), default=1) + 1) * size * 0.021 + 0.25
+        for j in range(n)
+    ]
+    short = sum(max(0.0, need[j] - cm[j]) for j in range(n))
+    spare = sum(max(0.0, cm[j] - need[j]) for j in range(n))
+    if short > 0 and spare > short:
+        cm = [
+            need[j] if cm[j] < need[j] else cm[j] - (cm[j] - need[j]) * short / spare
+            for j in range(n)
+        ]
+    widths = [Cm(c) for c in cm]
     for j, col in enumerate(t.columns):  # the grid widths decide the layout in Word and LibreOffice
         col.width = widths[j]
     for row in t.rows:

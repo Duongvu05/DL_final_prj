@@ -184,7 +184,7 @@ def task2_days(R: Path, out: Path) -> None:
     fig, ax = plt.subplots(figsize=fs("fig_task2_days", 7.4, 3.4))
     x = np.arange(len(top))
     ax.bar(x - 0.2, top.ridge, 0.4, color=PASTEL["orange"], label="Window ridge regression", **EDGE)
-    ax.bar(x + 0.2, top.lstm, 0.4, color=PASTEL["blue"], label="LSTM encoder-decoder", **EDGE)
+    ax.bar(x + 0.2, top.lstm, 0.4, color=PASTEL["blue"], label="SR-LSTM", **EDGE)
     ax.set_xticks(x)
     ax.set_xticklabels(
         [f"{a[5:]}\n{b}" for a, b in zip(top.day, top.daytype, strict=True)], fontsize=8.5
@@ -200,7 +200,7 @@ TS_NAMES = {
     "seasonal_weekly": "Seasonal weekly",
     "ridge": "Seasonal ridge regression",
     "ridge_window": "Window ridge regression",
-    "seq2seq": "LSTM encoder-decoder",
+    "seq2seq": "SR-LSTM",
 }
 TS_STYLE = {
     "persistence": (C["grey"], ":", "o"),
@@ -213,10 +213,8 @@ TS_STYLE = {
 
 
 def task2_horizon(R: Path, out: Path) -> None:
-    """Test RMSE, MAE and R2 by horizon. Each model is its best run (lowest pooled test RMSE)."""
-    by = pd.read_csv(R / "phase1/task2_metrics_by_seed.csv")
-    t = by[by.split == "test"]
-    best = {m: int(g.loc[g.RMSE.idxmin(), "seed"]) for m, g in t.groupby("model")}
+    """Test RMSE, MAE and R2 by horizon. Each model is its run with the lowest validation RMSE."""
+    best = _best_ts_seed(R)
     h = pd.read_csv(R / "phase1/task2_metrics_by_horizon.csv")
     h = h[(h.split == "test") & h.horizon.str.match(r"h\d")].copy()
     h["k"] = h.horizon.str[1:].astype(int)
@@ -241,9 +239,17 @@ def task2_horizon(R: Path, out: Path) -> None:
 
 
 def _best_ts_seed(R: Path) -> dict[str, int]:
+    """Run of each Task 2 model with the lowest pooled validation RMSE. Test data never selects."""
     by = pd.read_csv(R / "phase1/task2_metrics_by_seed.csv")
-    t = by[by.split == "test"]
-    return {str(m): int(g.loc[g.RMSE.idxmin(), "seed"]) for m, g in t.groupby("model")}
+    v = by[by.split == "val"]
+    return {str(m): int(g.loc[g.RMSE.idxmin(), "seed"]) for m, g in v.groupby("model")}
+
+
+def _best_ocr_seed(R: Path, model: str, setting: str) -> int:
+    """Run of a Task 3 model with the highest validation exact match."""
+    by = pd.read_csv(R / "phase1/task3_metrics_by_seed.csv")
+    v = by[(by.model == model) & (by.setting == setting) & (by.split == "val")]
+    return int(v.groupby("seed").exact_match.max().idxmax())
 
 
 def task2_forecast(R: Path, out: Path) -> None:
@@ -290,18 +296,15 @@ OCR_BASE = {  # Setting A baselines, best run each
 
 
 def task3_length(R: Path, out: Path) -> None:
-    """Exact match by number length and error types on the Setting A test set (best run of each)."""
+    """Exact match by number length and error types on the Setting A test set.
+
+    Each baseline is shown by its run with the highest validation exact match.
+    """
     root = R / "phase1/runs/task3"
     rows = {}
     for m in OCR_BASE:
-        best = None
-        for d in sorted((root / m).glob("seed*")):
-            pr = json.loads((d / "pred_test.json").read_text())
-            acc = np.mean([r["target"] == r["pred"] for r in pr])
-            if best is None or acc > best[0]:
-                best = (acc, pr)
-        assert best is not None
-        rows[m] = best[1]
+        seed = _best_ocr_seed(R, m, "A_oracle_crop")
+        rows[m] = json.loads((root / m / f"seed{seed}" / "pred_test.json").read_text())
     fig, axes = plt.subplots(1, 2, figsize=fs("fig_task3_length", 11, 3.8))
     width = 0.8 / len(rows)
     for j, (m, pr) in enumerate(rows.items()):
@@ -398,8 +401,7 @@ def decoding(R: Path, out: Path) -> None:
         strict=True,
     ):
         s = d[(d.model == model) & d.split.isin(keep)]
-        prim = s[s.split == "test_beam_primary"]
-        bs = int(prim.loc[prim.exact_match.idxmax(), "seed"])  # best run of the primary decoder
+        bs = _best_ocr_seed(R, model, setting)  # run with the highest validation exact match
         g = s[s.seed == bs].set_index("split").exact_match.reindex(list(keep)).to_frame("mean")
         ax.bar(
             range(len(g)),

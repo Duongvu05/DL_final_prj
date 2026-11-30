@@ -2,7 +2,7 @@
 
 This report studied practical and neural models for load forecasting and multi-digit image recognition. The results depend on the data regime, model design, and evaluation setting.
 
-In Task 2, the LSTM encoder-decoder [3] predicts five future loads from t+1 to t+5. It reaches 85.84 kW validation RMSE and 72.34 kW test RMSE. Window ridge regression [21] reaches 70.76 kW test RMSE and is the best practical model on the test period. The LSTM encoder-decoder is the neural model and is not the overall winner. Additive attention gave 84.31 kW validation RMSE and 72.69 kW test RMSE, so it gave no test gain.
+In Task 2, SR-LSTM (ours) forecasts five future loads from t+1 to t+5. It reaches 82.30 kW validation RMSE and 73.00 kW test RMSE, while Window ridge regression reaches 70.76 kW test RMSE and gives the best model on the test period. The attention variant reaches 84.02 kW validation RMSE and is not kept. The strong test result for Window ridge regression is consistent with findings that simple linear forecasters can outperform more complex neural forecasters on the Electricity benchmark [23, 24], although those studies compare linear models with Transformers at long horizons and do not directly test an LSTM at five hours.
 
 R² and NSE use the same formula and are numerically identical. The squared Pearson correlation r² is reported separately as an association measure.
 
@@ -59,3 +59,7 @@ The main limitations are the oracle crop in Setting A, the easy and saturated Se
 [21] Hoerl AR, Kennard RW. 1970. Ridge regression biased estimation for nonorthogonal problems. Technometrics.
 
 [22] Szegedy C et al. 2016. Rethinking the inception architecture for computer vision. CVPR.
+
+[23] Zeng A, Chen M, Zhang L, Xu Q. 2023. Are transformers effective for time series forecasting? AAAI 37(9), 11121-11128.
+
+[24] Toner W, Darlow L. 2024. An analysis of linear time series forecasting models. ICML, PMLR 235, 48404-48427.

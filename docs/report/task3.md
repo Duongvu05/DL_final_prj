@@ -93,7 +93,7 @@ TABLE Table 16. Task 3 models, baselines and the proposed model. Each row is one
 | VGG-GRU with mean pooling [6, 2] | Mean-token VGG-BN CNN with two-layer GRU | 6,005,778 | A100 |
 | Multi-head CNN [12] | Flattened CNN with length and digit heads | 31,484,407 | A100 |
 | CRNN-CTC [16, 8] | CNN with bidirectional LSTM and CTC | 7,846,859 | A100 |
-| RSTA-GRU (proposed) [2, 4, 5, 7, 22] | Spatial transformer and ResNet-18 encoder with attentive GRU decoder | 12,873,176 | RTX 4090 |
+| RSTA-GRU (ours) | Spatial transformer and ResNet-18 encoder with attentive GRU decoder | 12,873,176 | RTX 4090 |
 
 ### 3.4. Experimental Results
 
@@ -109,45 +109,55 @@ EQ NSE = 1 - SSE / SST
 
 The squared Pearson correlation r² is reported separately. It measures association between predicted and true digit values. It is not a replacement for R² or NSE.
 
-TABLE Table 17A. Task 3 baselines and proposed model sequence metrics on the test set. Setting A uses the oracle crop and Setting B the whole image. Higher exact match, character accuracy and length accuracy are better. Lower normalized edit distance is better.
+TABLE Table 17A. Task 3 Setting A sequence metrics on the test set. Higher exact match, character accuracy and length accuracy are better. Lower normalized edit distance is better.
 
-| Setting | Model | Parameters | Exact % | Char acc % | Length acc % | Norm edit |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| A | Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 95.90 | 97.67 | 98.36 | 0.0227 |
-| A | VGG-GRU with mean pooling [6, 2] | 6,005,778 | 95.63 | 97.50 | 98.32 | 0.0237 |
-| A | Multi-head CNN [12] | 31,484,407 | 95.21 | 97.30 | 98.04 | 0.0262 |
-| A | CRNN-CTC [16, 8] | 7,846,859 | 96.15 | 97.63 | 98.38 | 0.0214 |
-| B | Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 71.82 | 80.67 | 86.84 | 0.1915 |
-| B | VGG-GRU with mean pooling [6, 2] | 6,005,778 | 72.06 | 80.32 | 86.88 | 0.1919 |
-| B | Multi-head CNN [12] | 31,484,407 | 69.12 | 78.35 | 84.51 | 0.2169 |
-| B | CRNN-CTC [16, 8] | 7,846,859 | 72.10 | 79.44 | 86.19 | 0.1953 |
-| B | RSTA-GRU (proposed) [2, 4, 5, 7, 22] | 12,873,176 | 82.05 | 88.78 | 91.02 | 0.1172 |
+| Model | Parameters | Exact % | Char acc % | Length acc % | Norm edit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 95.90 | 97.67 | 98.39 | 0.0219 |
+| VGG-GRU with mean pooling [6, 2] | 6,005,778 | 95.63 | 97.50 | 98.31 | 0.0235 |
+| Multi-head CNN [12] | 31,484,407 | 95.16 | 97.32 | 98.09 | 0.0263 |
+| CRNN-CTC [16, 8] | 7,846,859 | 96.15 | 97.63 | 98.49 | 0.0207 |
 
-TABLE Table 17B. Task 3 baselines and proposed model digit regression metrics on the test set under the valid-position convention. Higher R², NSE and r² are better. Lower MAE and RMSE are better.
+TABLE Table 17B. Task 3 Setting A digit regression metrics on the test set under the valid-position convention. Higher R², NSE and r² are better. Lower MAE and RMSE are better.
 
-| Setting | Model | Parameters | Valid R² / NSE | Valid MAE | Valid RMSE | Valid r² |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| A | Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 0.9393 | 0.084 | 0.659 | 0.9403 |
-| A | VGG-GRU with mean pooling [6, 2] | 6,005,778 | 0.9346 | 0.091 | 0.684 | 0.9358 |
-| A | Multi-head CNN [12] | 31,484,407 | 0.9259 | 0.100 | 0.729 | 0.9275 |
-| A | CRNN-CTC [16, 8] | 7,846,859 | 0.9386 | 0.086 | 0.663 | 0.9397 |
-| B | Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 0.5194 | 0.682 | 1.856 | 0.5817 |
-| B | VGG-GRU with mean pooling [6, 2] | 6,005,778 | 0.4962 | 0.707 | 1.900 | 0.5673 |
-| B | Multi-head CNN [12] | 31,484,407 | 0.4386 | 0.777 | 2.006 | 0.5314 |
-| B | CRNN-CTC [16, 8] | 7,846,859 | 0.4660 | 0.735 | 1.956 | 0.5503 |
-| B | RSTA-GRU (proposed) [2, 4, 5, 7, 22] | 12,873,176 | 0.7154 | 0.401 | 1.428 | 0.7387 |
+| Model | Parameters | Valid R² / NSE | Valid MAE | Valid RMSE | Valid r² |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 0.9393 | 0.084 | 0.659 | 0.9403 |
+| VGG-GRU with mean pooling [6, 2] | 6,005,778 | 0.9346 | 0.091 | 0.684 | 0.9358 |
+| Multi-head CNN [12] | 31,484,407 | 0.9301 | 0.097 | 0.708 | 0.9315 |
+| CRNN-CTC [16, 8] | 7,846,859 | 0.9386 | 0.086 | 0.663 | 0.9397 |
 
 Setting A is easier than Setting B for every baseline model. The Attentive VGG-GRU reaches 95.90 percent exact match in Setting A and 71.82 percent in Setting B. The choice of image setting has a larger effect on exact match than the differences among the baseline models within either setting.
 
 In Setting A, the Attentive VGG-GRU [6, 2, 4] has the highest valid-position R² and NSE. The CRNN-CTC [16, 8] has the highest exact match at 96.15 percent. The Multi-head CNN [12] performs worst despite having more than five times as many parameters as the Attentive VGG-GRU [6, 2, 4].
 
-In Setting B, RSTA-GRU has the best result on every metric in Table 17A and Table 17B. It reaches 82.05 percent exact match. This is 9.95 percentage points above the best baseline, CRNN-CTC at 72.10 percent. It is 10.23 percentage points above the Attentive VGG-GRU at 71.82 percent.
+FIG fig_task3_length | Figure 13. Task 3 errors of the four baselines in the oracle-crop setting. (a) gives the exact match for each number length. (b) gives the share of test images that are too short, too long or have a wrong digit. Each color is one model.
+
+TABLE Table 17C. Task 3 Setting B sequence metrics on the test set. Higher exact match, character accuracy and length accuracy are better. Lower normalized edit distance is better.
+
+| Model | Parameters | Exact % | Char acc % | Length acc % | Norm edit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 71.82 | 80.67 | 86.63 | 0.1910 |
+| VGG-GRU with mean pooling [6, 2] | 6,005,778 | 72.00 | 80.59 | 86.80 | 0.1916 |
+| Multi-head CNN [12] | 31,484,407 | 69.12 | 78.35 | 85.70 | 0.2143 |
+| CRNN-CTC [16, 8] | 7,846,859 | 72.10 | 79.44 | 85.96 | 0.1938 |
+| RSTA-GRU (ours) | 12,873,176 | 82.05 | 88.78 | 91.06 | 0.1136 |
+
+TABLE Table 17D. Task 3 Setting B digit regression metrics on the test set under the valid-position convention. Higher R², NSE and r² are better. Lower MAE and RMSE are better.
+
+| Model | Parameters | Valid R² / NSE | Valid MAE | Valid RMSE | Valid r² |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 0.5194 | 0.682 | 1.856 | 0.5817 |
+| VGG-GRU with mean pooling [6, 2] | 6,005,778 | 0.5066 | 0.692 | 1.881 | 0.5736 |
+| Multi-head CNN [12] | 31,484,407 | 0.4386 | 0.777 | 2.006 | 0.5314 |
+| CRNN-CTC [16, 8] | 7,846,859 | 0.4660 | 0.735 | 1.956 | 0.5503 |
+| RSTA-GRU (ours) | 12,873,176 | 0.7154 | 0.401 | 1.428 | 0.7387 |
+
+In Setting B, RSTA-GRU has the best result on every metric in Table 17C and Table 17D. It reaches 82.05 percent exact match. This is 9.95 percentage points above the best baseline, CRNN-CTC at 72.10 percent. It is 10.23 percentage points above the Attentive VGG-GRU at 71.82 percent.
 
 The Setting B validation split is easy and near saturation. Validation exact match is 93.74 percent for RSTA-GRU, 92.68 percent for the Attentive VGG-GRU, 92.79 percent for CRNN-CTC, 92.44 percent for VGG-GRU with mean pooling, and 91.78 percent for the Multi-head CNN. RSTA-GRU gains 1.06 points over the Attentive VGG-GRU on validation and 10.23 points on test. The validation gain is small because validation is near saturation. The test gain is large.
 
 The valid-position R² and NSE of RSTA-GRU are 0.7154. Its valid-position MAE is 0.401, its valid-position RMSE is 1.428, and its valid-position r² is 0.7387. Its sentinel R² and NSE are 0.5373. Its sentinel MAE is 0.631, its sentinel RMSE is 1.964, and its sentinel r² is 0.5805.
-
-FIG fig_task3_length | Figure 13. Task 3 errors of the four baselines in the oracle-crop setting. (a) gives the exact match for each number length. (b) gives the share of test images that are too short, too long or have a wrong digit. Each color is one model.
 
 The valid-position and sentinel conventions produce the same broad ordering. Sentinel scores are lower because missing and extra digits receive a penalty. The squared Pearson correlation remains separate from R² and NSE.
 
@@ -156,10 +166,10 @@ TABLE Table 19. Task 3 sentinel metrics for the baselines and the proposed model
 | Model | Parameters | Sentinel R² / NSE | Sentinel MAE | Sentinel RMSE | Sentinel r² |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Attentive VGG-GRU [6, 2, 4] | 6,202,898 | 0.2859 | 1.017 | 2.499 | 0.3959 |
-| VGG-GRU with mean pooling [6, 2] | 6,005,778 | 0.2761 | 1.021 | 2.504 | 0.3960 |
+| VGG-GRU with mean pooling [6, 2] | 6,005,778 | 0.2820 | 1.014 | 2.496 | 0.3965 |
 | Multi-head CNN [12] | 31,484,407 | 0.2378 | 1.038 | 2.498 | 0.3904 |
 | CRNN-CTC [16, 8] | 7,846,859 | 0.2598 | 0.973 | 2.427 | 0.4167 |
-| RSTA-GRU (proposed) [2, 4, 5, 7, 22] | 12,873,176 | 0.5373 | 0.631 | 1.964 | 0.5805 |
+| RSTA-GRU (ours) | 12,873,176 | 0.5373 | 0.631 | 1.964 | 0.5805 |
 
 RSTA-GRU has the best Setting B result on every metric under both scoring conventions. The result shows a clear difference between the easy validation split and the harder test split.
 
@@ -177,7 +187,7 @@ TABLE Table 20. Task 3 decoding procedures. Each row gives the primary decoder o
 | VGG-GRU with mean pooling [6, 2] | Beam search | Greedy decoding | 6,005,778 |
 | CRNN-CTC [16, 8] | CTC prefix beam search | Greedy best path | 7,846,859 |
 | Multi-head CNN [12] | Exact MAP from length and digit heads | Greedy head selection | 31,484,407 |
-| RSTA-GRU (proposed) [2, 4, 5, 7, 22] | Beam search | None reported | 12,873,176 |
+| RSTA-GRU (ours) | Beam search | None reported | 12,873,176 |
 
 FIG fig_task3_decoding | Figure 16. Task 3 decoding procedures. Bars give the test exact match of the Attentive VGG-GRU with each decoder. (a) is the oracle-crop setting and (b) the whole-image setting.
 

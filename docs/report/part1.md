@@ -46,7 +46,7 @@ EQ p(y_k | y_(<k), x) = Decoder(y_(k-1), state_(k-1), encoder_states)
 
 Teacher forcing provides the true previous output during training [18]. This simplifies optimization. During evaluation, the decoder must use its own previous prediction. This difference creates exposure bias. An early error can influence later outputs.
 
-The LSTM encoder-decoder [3] receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
+Our SR-LSTM receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
 
 FIG fig_generic_encdec | Figure 1. Encoder-decoder with attention. Green boxes are encoder states, orange boxes are decoder states and red boxes are outputs. The dashed arrow shows the context vector that attention builds from all encoder states for each decoder step.
 
@@ -84,7 +84,7 @@ The final prediction adds the predicted residual to the base.
 
 EQ ŷ(t+h) = b(t+h) + r̂(t+h)
 
-This design lets the LSTM encoder-decoder [3] focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [17].
+This design lets SR-LSTM focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [17].
 
 For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and t+5. Each horizon has its own future target features and horizon representation.
 
