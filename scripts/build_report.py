@@ -30,12 +30,12 @@ FIG = {  # id -> (file, width in cm)
     "fig_generic_encdec": ("fig_generic_encdec.png", 14.5),
     "fig_timeline": ("fig_timeline.png", 14.5),
     "fig_dataset_overview": ("fig_dataset_overview.png", 15.0),
-    "fig_task2_arch": ("fig_task2_arch.png", 16.0),
+    "fig_task2_arch": ("fig_lstm_load_forecasting.png", 16.0),
     "fig_task2_horizon": ("fig_task2_horizon.png", 15.2),
     "fig_task2_forecast": ("fig_task2_forecast.png", 15.2),
     "fig_task2_days": ("fig_task2_days.png", 15.2),
     "fig_task3_examples": ("fig_task3_examples.png", 13.5),
-    "fig_task3_arch": ("fig_task3_arch.png", 16.0),
+    "fig_task3_arch": ("fig_svhn_recognition.png", 16.0),
     "fig_task3_length": ("fig_task3_length.png", 14.0),
     "fig_task3_decoding": ("fig_task3_decoding.png", 15.0),
 }
@@ -402,7 +402,7 @@ def main() -> None:
     ap.add_argument("--out", default="docs/report/DL_Final_Group12_Report.docx")
     ap.add_argument(
         "--topic",
-        default="Multi-step electricity load forecasting with attentive encoder-decoder networks and image-to-sequence recognition of street view house numbers",
+        default="Multi-step electricity load forecasting with a seasonal-residual LSTM encoder-decoder and image-to-sequence recognition of street view house numbers",
     )
     ap.add_argument("--instructor", default="Nguyen Thi Kim Ngan")
     ap.add_argument("--students", default="Duong Ngoc Vu")

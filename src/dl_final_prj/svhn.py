@@ -1,4 +1,4 @@
-"""SVHN Format 1 full numbers for Task 3, cropped protocol (plan Sections 1.2, 2.3 and 4.1).
+"""SVHN Format 1 full numbers for Task 3, cropped protocol.
 
 prepare() parses digitStruct.mat of train, extra and test, drops train/extra numbers longer
 than MAX_LEN, merges train+extra and makes the fixed hash-based 90/10 train/validation split

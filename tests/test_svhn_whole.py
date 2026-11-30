@@ -160,8 +160,8 @@ def test_svhn_split_suffix(caches):
 
 
 def test_whole_config_mirrors_the_crop_config():
-    crop = yaml.safe_load((ROOT / "configs/phase1_task3.yaml").read_text())
-    whole = yaml.safe_load((ROOT / "configs/phase1_task3_whole.yaml").read_text())
+    crop = yaml.safe_load((ROOT / "configs/task3_setting_a.yaml").read_text())
+    whole = yaml.safe_load((ROOT / "configs/task3_setting_b.yaml").read_text())
     assert whole["cache_suffix"] == "_full" and whole["stress_split"] is None
     assert set(whole) - set(crop) <= {"cache_suffix", "stress_split"}
     for k, v in crop.items():
@@ -177,12 +177,12 @@ def test_prepare_data_with_whole_writes_manifest(tmp_path, synthetic_npz):
     proc.mkdir()
     synthetic_npz.rename(proc / "electricity_hourly.npz")
     (proc / "electricity_audit.json").write_text("{}")
-    cfg = yaml.safe_load((ROOT / "configs/phase1.yaml").read_text())
+    cfg = yaml.safe_load((ROOT / "configs/task2.yaml").read_text())
     cfg["results_root"] = str(tmp_path / "results")
-    (tmp_path / "phase1.yaml").write_text(yaml.safe_dump(cfg))
+    (tmp_path / "task2.yaml").write_text(yaml.safe_dump(cfg))
     env = os.environ | {"CUDA_VISIBLE_DEVICES": ""}
     cmd = [sys.executable, "scripts/prepare_data.py", "--raw", str(raw), "--processed", str(proc)]
-    cmd += ["--config", str(tmp_path / "phase1.yaml"), "--skip", "electricity", "--with-whole"]
+    cmd += ["--config", str(tmp_path / "task2.yaml"), "--skip", "electricity", "--with-whole"]
     cmd += ["--workers", "1"]
     subprocess.run(cmd, check=True, cwd=ROOT, env=env, capture_output=True, text=True)
     man = json.loads((tmp_path / "results" / "manifests" / "split_manifest.json").read_text())
@@ -200,7 +200,7 @@ def test_prepare_data_with_whole_writes_manifest(tmp_path, synthetic_npz):
     man_path = tmp_path / "results" / "manifests" / "split_manifest.json"
     before = np.load(proc / "svhn" / "train_full_images.npy")
     crop_sha = {f: sha(proc / "svhn" / f) for f in crop_files()}
-    wcfg = yaml.safe_load((ROOT / "configs/phase1_task3_whole.yaml").read_text())
+    wcfg = yaml.safe_load((ROOT / "configs/task3_setting_b.yaml").read_text())
     (tmp_path / "whole.yaml").write_text(yaml.safe_dump(wcfg | {"cache_suffix": ""}))
     cmd = [sys.executable, "scripts/prepare_svhn_whole.py", "--raw", str(raw / "svhn")]
     cmd += ["--cache", str(proc / "svhn"), "--manifest", str(man_path), "--threads", "2"]
@@ -295,7 +295,7 @@ def test_border_audit_is_separate_from_the_data_path(caches):
 
 
 def test_run_ocr_whole_config_reads_only_the_full_cache(tmp_path):
-    """run_ocr.py with configs/phase1_task3_whole.yaml trains and tests on {split}_full_* only."""
+    """run_ocr.py with configs/task3_setting_b.yaml trains and tests on {split}_full_* only."""
     raw = write_raw_blocks(tmp_path / "raw", SIZES)
     cache = tmp_path / "cache"
     prepare(raw, cache, size=64, workers=1, chunk=7)
@@ -306,7 +306,7 @@ def test_run_ocr_whole_config_reads_only_the_full_cache(tmp_path):
     model = "cnn_attention_gru_whole"
     cmd = [sys.executable, "scripts/run_ocr.py", "--model", model, "--seed", "0", "--smoke"]
     cmd += ["--cache", str(cache), "--out", str(tmp_path / "results")]
-    cmd += ["--config", str(ROOT / "configs/phase1_task3_whole.yaml")]
+    cmd += ["--config", str(ROOT / "configs/task3_setting_b.yaml")]
     subprocess.run(cmd, check=True, cwd=ROOT, env=env, capture_output=True, text=True)
     run = tmp_path / "results" / "smoke" / "runs" / "task3" / model / "seed0"
     spec = json.loads((run / "spec.json").read_text())

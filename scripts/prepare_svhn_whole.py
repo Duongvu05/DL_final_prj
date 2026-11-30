@@ -1,13 +1,14 @@
-"""Build the whole-image SVHN cache of configs/phase1_task3_whole.yaml (no ground-truth box).
+"""Build the whole-image SVHN cache of a Task 3 config (no ground-truth box).
 
 Needs the cropped cache of scripts/prepare_data.py in --cache. Reads its {train,val,test}_labels
-.json (same images, order and split) and writes {split}_full_images.npy, {split}_full_labels.json
-and full_audit.json next to it. Each whole original image is resized to 64x64 with the aspect
-ratio ignored (He et al. 2019), no crop. Then, as a separate diagnostic that never feeds the data
+.json (same images, order and split) and writes {split}{suffix}_images.npy and the labels next to
+it. Each whole original image is resized to the config's size (64 for Setting B, 96 for
+RSTA-GRU) with the aspect ratio ignored, no crop. Then, as a separate diagnostic that never feeds the data
 path, full_border_audit.json measures how often the 54x54 crops cut digits off those images.
 If --manifest exists, its "task3_whole" entry is updated.
 
-    uv run python scripts/prepare_svhn_whole.py --threads 32
+    uv run python scripts/prepare_svhn_whole.py --config configs/task3_setting_b.yaml
+    uv run python scripts/prepare_svhn_whole.py --config configs/task3_rsta_gru.yaml
 """
 
 import argparse
@@ -24,7 +25,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--raw", default="data/raw/svhn")
     ap.add_argument("--cache", default=None, help="cropped cache dir (default: config svhn_dir)")
-    ap.add_argument("--config", default="configs/phase1_task3_whole.yaml")
+    ap.add_argument("--config", default="configs/task3_setting_b.yaml")
     ap.add_argument("--chunk", type=int, default=20000, help="images decoded per Rust call")
     ap.add_argument("--threads", type=int, default=None, help="Rust threads (default: all cores)")
     ap.add_argument("--manifest", default="results/manifests/split_manifest.json")

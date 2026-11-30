@@ -1,4 +1,4 @@
-"""Non-neural baselines for Tasks 1 and 2 (plan Section 2.1 items 1-4, Section 2.2).
+"""Non-neural baselines for Task 2.
 
 All baselines are fitted and evaluated on the same origins as the neural models, in kW.
 """

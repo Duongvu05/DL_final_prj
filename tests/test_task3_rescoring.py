@@ -413,8 +413,8 @@ def test_setting_width_is_the_mean_over_seeds():
 @pytest.mark.parametrize(
     ("r2l", "l2r", "model"),
     [
-        ("phase1_task3_r2l.yaml", "phase1_task3.yaml", "cnn_attention_gru"),
-        ("phase1_task3_whole_r2l.yaml", "phase1_task3_whole.yaml", "cnn_attention_gru_whole"),
+        ("task3_setting_a_r2l.yaml", "task3_setting_a.yaml", "cnn_attention_gru"),
+        ("task3_setting_b_r2l.yaml", "task3_setting_b.yaml", "cnn_attention_gru_whole"),
     ],
 )
 def test_r2l_configs_mirror_the_l2r_configs(r2l, l2r, model):
@@ -536,8 +536,8 @@ def check_setting(run_dirs: list[Path]) -> None:
 
 def test_end_to_end_l2r_r2l_rescoring(crop_cache, tmp_path):
     out = tmp_path / "results"
-    train("cnn_attention_gru", "phase1_task3.yaml", crop_cache, out, "--nbest")
-    train("cnn_attention_gru_r2l", "phase1_task3_r2l.yaml", crop_cache, out)
+    train("cnn_attention_gru", "task3_setting_a.yaml", crop_cache, out, "--nbest")
+    train("cnn_attention_gru_r2l", "task3_setting_a_r2l.yaml", crop_cache, out)
     root = out / "smoke"
     l2r = root / "runs" / "task3" / "cnn_attention_gru" / "seed0"
     r2l = root / "runs" / "task3" / "cnn_attention_gru_r2l" / "seed0"
@@ -565,7 +565,7 @@ def test_end_to_end_l2r_r2l_rescoring(crop_cache, tmp_path):
     cmd = [sys.executable, "scripts/rescore_task3.py", "--root", str(root)]
     cmd += ["--model", "cnn_attention_gru", "--r2l-model", "cnn_attention_gru_r2l", "--seeds", "0"]
     single = run([*cmd, "--cache", str(crop_cache)])
-    assert "single-run selection" in single.stderr  # warned: not the plan's rule
+    assert "single-run selection" in single.stderr  # warned: not the setting-level rule
     all4 = {"beam_primary", "mbr_edit", "length_rescore", "bidir_rescore"}
     res = check_rescoring(l2r, all4, crop_cache)
     assert res["nbest"]["generated_now"] == {"val": False, "test": False}  # reused
@@ -583,8 +583,8 @@ def test_end_to_end_l2r_r2l_rescoring(crop_cache, tmp_path):
     assert bad.returncode != 0 and "reverse_target" in bad.stderr
 
     # two seeds: setting-level width and lambdas reported, per-run lambdas as diagnostics
-    train("cnn_attention_gru", "phase1_task3.yaml", crop_cache, out, seed=1)
-    train("cnn_attention_gru_r2l", "phase1_task3_r2l.yaml", crop_cache, out, seed=1)
+    train("cnn_attention_gru", "task3_setting_a.yaml", crop_cache, out, seed=1)
+    train("cnn_attention_gru_r2l", "task3_setting_a_r2l.yaml", crop_cache, out, seed=1)
     cmd[-1] = "0"
     run([*cmd, "1", "--cache", str(crop_cache)])
     dirs = [root / "runs" / "task3" / "cnn_attention_gru" / f"seed{s}" for s in (0, 1)]
@@ -607,32 +607,15 @@ def whole_cache(tmp_path_factory):
     return tmp / "cache"
 
 
-def test_end_to_end_phase2_whole_image_without_r2l(whole_cache, tmp_path):
-    """A Phase 2 token-mixer run in Setting B: n-best generated from ckpt.pt (no --nbest at
-    training), MBR and length rescoring on the _full cache."""
-    out = tmp_path / "results"
-    train("t3_m0_whole", "phase2_task3_whole.yaml", whole_cache, out)
-    run_dir = out / "smoke" / "runs" / "task3" / "t3_m0_whole" / "seed0"
-    assert not (run_dir / "nbest_val.json.gz").exists()
-    cmd = [sys.executable, "scripts/rescore_task3.py", "--l2r", str(run_dir)]
-    run([*cmd, "--cache", str(whole_cache)])
-    res = check_rescoring(
-        run_dir, {"beam_primary", "mbr_edit", "length_rescore"}, whole_cache, "_full"
-    )
-    assert res["nbest"]["generated_now"] == {"val": True, "test": True}
-    assert res["setting"] == "whole_image" and res["kind"] == "mamba_attention"
-    assert (run_dir / "nbest_test.json.gz").exists()
-
-
 def test_end_to_end_whole_image_forward_backward(whole_cache, tmp_path):
     """Setting B with R2L runs (the _full cache): two seeds through --root, then the same runs
     with forced per-run widths 3 and 10 whose setting-level width is 5."""
     out = tmp_path / "results"
     for seed in (0, 1):
-        train("cnn_attention_gru_whole", "phase1_task3_whole.yaml", whole_cache, out, seed=seed)
+        train("cnn_attention_gru_whole", "task3_setting_b.yaml", whole_cache, out, seed=seed)
         train(
             "cnn_attention_gru_whole_r2l",
-            "phase1_task3_whole_r2l.yaml",
+            "task3_setting_b_r2l.yaml",
             whole_cache,
             out,
             seed=seed,

@@ -24,7 +24,7 @@ from dl_final_prj.electricity import (
     stable_clients,
 )
 from dl_final_prj.metrics import horizon_report, regression_report
-from dl_final_prj.ts_models import BiRNNForecaster, DirectSeq2SeqForecaster, Seq2SeqForecaster
+from dl_final_prj.ts_models import DirectSeq2SeqForecaster, Seq2SeqForecaster
 
 ROOT = Path(__file__).resolve().parents[1]
 T2 = (1, 2, 3, 4, 5)
@@ -309,21 +309,6 @@ def test_models_shapes_and_attention(synthetic_npz):
     m2 = Seq2SeqForecaster(d.n_features, horizon=5, hidden=16, attention=False)
     assert m2(b)[0].shape == (4, 5) and m2(b)[1] == {}
 
-    d1 = ElectricityData(synthetic_npz, 168, (2,))
-    b1 = d1.batch(torch.as_tensor(d1.origins["train"][:3]))
-    for att in (True, False):
-        m1 = BiRNNForecaster(d1.n_features, hidden=8, attn_dim=8, head_dim=8, attention=att)
-        p, aux = m1(b1)
-        assert p.shape == (3, 1)
-        assert ("attention" in aux) == att
-        if att:
-            assert aux["attention"].shape == (3, 168)
-            torch.testing.assert_close(aux["attention"].sum(-1), torch.ones(3))
-    # default sizes follow the plan: head input 128 + 128 + 10, final state 128
-    m1 = BiRNNForecaster(11)
-    assert m1.head[1].in_features == 266 and m1.head[1].out_features == 128
-    assert BiRNNForecaster(11, attention=False).head[1].in_features == 138
-
 
 def test_seq2seq_teacher_forcing_only_in_training(synthetic_npz):
     d = ElectricityData(synthetic_npz, 168, T2)
@@ -449,19 +434,19 @@ def _run(script: str, *args: str) -> None:
     assert res.returncode == 0, res.stderr[-3000:]
 
 
-@pytest.mark.parametrize(("task", "model"), [(1, "bigru_attention"), (2, "seq2seq_attention")])
-def test_smoke_end_to_end(synthetic_npz, tmp_path, task, model):
+@pytest.mark.parametrize("model", ["seq2seq", "seq2seq_attention"])
+def test_smoke_end_to_end(synthetic_npz, tmp_path, model):
     import json
 
-    common = ["--task", str(task), "--npz", str(synthetic_npz), "--out", str(tmp_path), "--smoke"]
+    common = ["--npz", str(synthetic_npz), "--out", str(tmp_path), "--smoke"]
     _run("run_baselines.py", *common)
     _run("run_ts.py", *common, "--model", model, "--seed", "0")
-    runs = tmp_path / "smoke" / "runs" / f"task{task}"
+    runs = tmp_path / "smoke" / "runs" / "task2"
     names = ["persistence", "seasonal_daily", "seasonal_weekly", "ridge", "ridge_window"]
     for name in names:
         for seed in (0, 1, 2):
             assert (runs / name / f"seed{seed}" / "metrics.json").exists()
-    d = ElectricityData(synthetic_npz, 168, (2,) if task == 1 else T2)
+    d = ElectricityData(synthetic_npz, 168, T2)
     run = runs / model / "seed0"
     history = json.loads((run / "history.json").read_text())
     assert len(history) == 2  # --smoke runs 2 epochs
@@ -470,7 +455,7 @@ def test_smoke_end_to_end(synthetic_npz, tmp_path, task, model):
     assert spec["features"]["target_features"] == list(TARGET_FEATURES)
     assert spec["features"]["residual_scaler"]["std"] == pytest.approx(d.r_std)
     metrics = json.loads((run / "metrics.json").read_text())
-    test = metrics["test"] if task == 1 else metrics["test"]["pooled"]
+    test = metrics["test"]["pooled"]
     assert set(test) == {"R2", "NSE", "MAE", "RMSE"}
     for split in ("val", "test"):
         z = np.load(run / f"pred_{split}.npz")
@@ -479,10 +464,11 @@ def test_smoke_end_to_end(synthetic_npz, tmp_path, task, model):
         np.testing.assert_allclose(z["y_true"], d.true_targets(split))
         np.testing.assert_allclose(z["base_b24"], d.base_b24(d.origins[split]))
         assert z["y_pred"].shape == z["y_true"].shape and np.isfinite(z["y_pred"]).all()
-        assert ("attention" in z.files) == (split == "test")
-    att = np.load(run / "pred_test.npz")["attention"]
-    assert att.shape[-1] == 168
-    np.testing.assert_allclose(att.astype(np.float32).sum(-1), 1.0, atol=1e-2)
+        assert ("attention" in z.files) == (split == "test" and model == "seq2seq_attention")
+    if model == "seq2seq_attention":
+        att = np.load(run / "pred_test.npz")["attention"]
+        assert att.shape[-1] == 168
+        np.testing.assert_allclose(att.astype(np.float32).sum(-1), 1.0, atol=1e-2)
     ridge_spec = json.loads((runs / "ridge_window" / "seed1" / "spec.json").read_text())
     assert ridge_spec["ridge"]["n_features_per_horizon"] == 175
     # a finished run is skipped unless --force
@@ -492,7 +478,7 @@ def test_smoke_end_to_end(synthetic_npz, tmp_path, task, model):
 
 
 def test_linear_skip_is_optional_and_adds_a_window_linear_path(synthetic_npz):
-    for offsets, cls in (((2,), BiRNNForecaster), ((1, 2, 3, 4, 5), Seq2SeqForecaster)):
+    for offsets, cls in (((1, 2, 3, 4, 5), Seq2SeqForecaster),):
         d = ElectricityData(synthetic_npz, 168, offsets)
         b = d.batch(torch.as_tensor(d.origins["val"][:4]))
         kw = {"horizon": d.horizon, "n_target_feats": d.n_target_feats, "hidden": 8}

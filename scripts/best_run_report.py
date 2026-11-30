@@ -1,39 +1,22 @@
 # pyright: basic, reportAttributeAccessIssue=false, reportCallIssue=false, reportArgumentType=false
-"""Rewrite the result rows of docs/report/task2.md and task3.md from the per-run metric files.
+"""Rewrite the result rows of docs/report/task2.md and task3.md from the exported metrics.
 
-Usage  python scripts/best_run_report.py RESULTS_DIR
-RESULTS_DIR holds improve/extra_metrics_task12_by_seed.csv and improve/extra_metrics_task3_by_seed.csv.
-Each neural model is shown by its run with the best validation score (lowest pooled validation
-RMSE for Task 2, highest validation exact match for Task 3). The test set never selects a run.
-Every changed cell is printed."""
+Usage  python scripts/best_run_report.py [--results results]
 
-import sys
+Reads results/metrics/task2_by_run.csv and task3_by_run.csv (scripts/export_metrics.py). Each
+neural model is shown by its run with the best validation score, the lowest pooled validation
+RMSE for Task 2 and the highest validation exact match for Task 3. The test set never selects
+a run. A table row is matched by its model name in the first cell and the table by its caption.
+Every changed cell is printed, so a second call that prints nothing means the report is current.
+"""
+
+import argparse
 from pathlib import Path
 
 import pandas as pd
 
-R = Path(sys.argv[1])
 D = Path("docs/report")
-e = pd.read_csv(R / "improve/extra_metrics_task12_by_seed.csv")
-e = e[(e.task == 2) & e.seed.astype(str).str.isdigit()].assign(seed=lambda d: d.seed.astype(int))
-x = pd.read_csv(R / "improve/extra_metrics_task3_by_seed.csv")
-x = x[x.seed.astype(str).str.isdigit()].assign(seed=lambda d: d.seed.astype(int))
-
-
-def t2(model, split):
-    g = e[e.model == model]
-    s = int(g[g.split == "val"].set_index("seed").RMSE.idxmin())
-    r = g[(g.seed == s) & (g.split == split)].iloc[0]
-    return [f"{r.R2:.4f}", f"{r.NSE:.4f}", f"{r.MAE:.2f}", f"{r.RMSE:.2f}", f"{r.pearson_r2:.4f}"]
-
-
-def t3(variant, setting):
-    g = x[(x.variant == variant) & (x.setting == setting)]
-    s = int(g[g.split == "val"].set_index("seed").exact_match.idxmax())
-    return g[(g.seed == s) & (g.split == "test")].iloc[0], s
-
-
-T2 = {
+T2 = {  # first table cell -> run name
     "Persistence": "persistence",
     "Seasonal daily": "seasonal_daily",
     "Seasonal weekly": "seasonal_weekly",
@@ -41,24 +24,75 @@ T2 = {
     "Window ridge regression": "ridge_window",
     "SR-LSTM": "seq2seq",
 }
-T3 = {
-    "Attentive VGG-GRU": "I0",
-    "VGG-GRU with mean pooling": "pooled_GRU",
-    "Multi-head CNN": "multihead_CNN",
-    "CRNN-CTC": "CRNN_CTC",
-    "RSTA-GRU": "B4_ResNet18",
+T3 = {  # first table cell -> Setting A run name. Setting B adds "_whole".
+    "Attentive VGG-GRU": "cnn_attention_gru",
+    "VGG-GRU with mean pooling": "cnn_pool_gru",
+    "Multi-head CNN": "multihead_cnn",
+    "CRNN-CTC": "crnn_ctc",
+    "RSTA-GRU": "rsta_gru",
 }
-SET = {"A": "A_oracle_crop", "B": "B_whole_image"}
 
 
-def key(cell, table):
+def key(cell: str, table: dict[str, str]) -> str | None:
     for k in sorted(table, key=len, reverse=True):
         if cell.startswith(k):
             return table[k]
     return None
 
 
-def rewrite(path, fn):
+def best(df: pd.DataFrame, model: str, split: str, col: str, lowest: bool) -> pd.Series:
+    """Row of `split` from the run of `model` with the best validation `col`."""
+    g = df[df.model == model]
+    v = g[g.split == "val"].set_index("seed")[col]
+    seed = int(v.idxmin() if lowest else v.idxmax())
+    return g[(g.seed == seed) & (g.split == split)].iloc[0]
+
+
+def run_name(cell: str, cap: str) -> str | None:
+    base = key(cell, T3)
+    if base is None:
+        return None
+    if base == "rsta_gru" or "Setting A" in cap:
+        return base
+    return base + "_whole"
+
+
+def task2_row(t2: pd.DataFrame, cap: str, c: list[str]) -> list[str] | None:
+    m = key(c[0], T2)
+    if "results pooled" not in cap or m is None:
+        return None
+    r = best(t2, m, "test" if "test results" in cap else "val", "RMSE", lowest=True)
+    return [
+        c[0],
+        f"{r.R2:.4f}",
+        f"{r.NSE:.4f}",
+        f"{r.MAE:.2f}",
+        f"{r.RMSE:.2f}",
+        f"{r.pearson_r2:.4f}",
+    ]
+
+
+def task3_row(t3: pd.DataFrame, cap: str, c: list[str]) -> list[str] | None:
+    m = run_name(c[0], cap)
+    if m is None or "Setting" not in cap:
+        return None
+    r = best(t3, m, "test", "exact_match", lowest=False)
+    if "sequence metrics" in cap:
+        vals = [r.exact_match * 100, r.char_accuracy * 100, r.length_accuracy * 100]
+        return [*c[:2], *(f"{v:.2f}" for v in vals), f"{r.norm_edit_distance:.4f}"]
+    pre = "sentinel" if "sentinel" in cap else "valid" if "digit regression" in cap else None
+    if pre is None:
+        return None
+    return [
+        *c[:2],
+        f"{r[pre + '_R2']:.4f}",
+        f"{r[pre + '_MAE']:.3f}",
+        f"{r[pre + '_RMSE']:.3f}",
+        f"{r[pre + '_pearson_r2']:.4f}",
+    ]
+
+
+def rewrite(path: Path, fn) -> int:
     lines = path.read_text().split("\n")
     cap, n = "", 0
     for i, ln in enumerate(lines):
@@ -69,74 +103,25 @@ def rewrite(path, fn):
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
         new = fn(cap, cells)
         if new and new != cells:
-            for a, b in zip(cells, new):
+            for a, b in zip(cells, new, strict=True):
                 if a != b:
-                    print(
-                        f"{path.name}: {cells[0]} {cells[1] if len(cells) > 1 else ''}: {a} -> {b}"
-                    )
+                    print(f"{path.name}: {cells[0]}: {a} -> {b}")
                     n += 1
             lines[i] = "| " + " | ".join(new) + " |"
     path.write_text("\n".join(lines))
     return n
 
 
-def f2(cap, c):
-    if "results pooled" not in cap:
-        return None
-    m = key(c[0], T2)
-    if not m:
-        return None
-    return [c[0], *t2(m, "test" if "test results" in cap else "val")]
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--results", default="results")
+    a = ap.parse_args()
+    t2 = pd.read_csv(Path(a.results) / "metrics/task2_by_run.csv")
+    t3 = pd.read_csv(Path(a.results) / "metrics/task3_by_run.csv")
+    n2 = rewrite(D / "task2.md", lambda cap, c: task2_row(t2, cap, c))
+    n3 = rewrite(D / "task3.md", lambda cap, c: task3_row(t3, cap, c))
+    print(f"changed cells, task2.md {n2}, task3.md {n3}")
 
 
-def f3(cap, c):
-    if "sequence metrics" in cap and c[0] in SET:
-        r, _ = t3(key(c[1], T3), SET[c[0]])
-        return [
-            *c[:3],
-            f"{r.exact_match * 100:.2f}",
-            f"{r.char_accuracy * 100:.2f}",
-            f"{r.length_accuracy * 100:.2f}",
-            f"{r.norm_edit_distance:.4f}",
-        ]
-    if "digit regression" in cap and c[0] in SET:
-        r, _ = t3(key(c[1], T3), SET[c[0]])
-        return [
-            *c[:3],
-            f"{r.tp_R2:.4f}",
-            f"{r.tp_MAE:.3f}",
-            f"{r.tp_RMSE:.3f}",
-            f"{r.tp_pearson_r2:.4f}",
-        ]
-    if "sentinel" in cap and key(c[0], T3):
-        r, _ = t3(key(c[0], T3), "B_whole_image")
-        return [
-            *c[:2],
-            f"{r.sent_R2:.4f}",
-            f"{r.sent_MAE:.3f}",
-            f"{r.sent_RMSE:.3f}",
-            f"{r.sent_pearson_r2:.4f}",
-        ]
-    return None
-
-
-print("changed", rewrite(D / "task2.md", f2), rewrite(D / "task3.md", f3))
-for v in T3.values():
-    for st in SET.values():
-        g = x[(x.variant == v) & (x.setting == st)]
-        if len(g):
-            r, s = t3(v, st)
-            vv = g[(g.seed == s) & (g.split == "val")].exact_match.iloc[0]
-            print(
-                st,
-                v,
-                "seed",
-                s,
-                "val EM",
-                round(vv * 100, 2),
-                "test EM",
-                round(r.exact_match * 100, 2),
-                "sent",
-                round(r.sent_R2, 4),
-                round(r.sent_RMSE, 3),
-            )
+if __name__ == "__main__":
+    main()

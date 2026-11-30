@@ -1,4 +1,4 @@
-"""Training loop with checkpoint/resume for the preemptible pod (plan Section 4.2).
+"""Training loop with checkpoint/resume.
 
 A checkpoint is written atomically at the end of every epoch. It holds the model, optimizer,
 scheduler, epoch counter, early-stopping state, best weights, history and all RNG states.

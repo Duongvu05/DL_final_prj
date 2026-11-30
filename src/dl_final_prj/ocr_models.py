@@ -1,4 +1,4 @@
-"""Task 3 recognizers on the cropped 54x54 SVHN protocol (plan Section 2.3).
+"""Task 3 recognizers: the four baselines and RSTA-GRU (ours).
 
 All four models share a VGG-BN encoder trained from scratch: four stages of two
 (conv3x3, BatchNorm, ReLU) with 64, 128, 256 and 512 channels, 2x2 max-pooling (ceil mode)
@@ -9,13 +9,15 @@ after stages 1-3 and Dropout2d(0.1) after each stage. A 54x54 crop gives a 512x7
 - PooledGRURecognizer: the same model without attention. The mean token replaces the context.
 - MultiHeadCNN: Goodfellow-style length head plus five digit heads on a flattened feature map.
 - CTCRecognizer: CRNN with (2,1) last pooling, 14 time steps, BiLSTM and CTC.
+- RSTA-GRU (ours) is AttentionGRURecognizer with backbone="resnet" (ResNetEncoder) and an
+  affine spatial transformer (stn_out), trained on 96x96 whole images with 80x80 crops.
 
 Every model has `loss(batch)` (fp32 training loss) and `predict(images, mode)` returning digit
 strings and an aux dict. The CNN runs under the caller's autocast (bf16 on CUDA), while the
 recurrent parts and the losses run in fp32.
 
 Decoding. The reported (primary) decoding is never greedy:
-- GRU decoders (Phase 1 and the Phase 2 token-mixer models): batched beam search "beam{W}",
+- GRU decoders: batched beam search "beam{W}",
   score = summed log-probability / number of tokens (digits + EOS), EOS forced at the
   max_len step.
 - CRNN-CTC: CTC prefix beam search "prefix{W}" (blank 0), at most max_len digits.
@@ -96,11 +98,6 @@ class VggEncoder(nn.Module):
         return self.net(x)
 
 
-def scaled_channels(base: Sequence[int], width: float) -> tuple[int, ...]:
-    """Channel widths times `width`, rounded to a multiple of 4 (at least 8)."""
-    return tuple(max(8, round(c * width / 4) * 4) for c in base)
-
-
 class _BasicBlock(nn.Module):
     """ResNet basic block (two 3x3 convolutions) with a 1x1 projection when the shape changes."""
 
@@ -123,15 +120,14 @@ class _BasicBlock(nn.Module):
 
 
 class ResNetEncoder(nn.Module):
-    """ResNet-18 token encoder (Phase B idea 4). A stride-1 3x3 stem without max-pool keeps the
+    """ResNet-18 token encoder of RSTA-GRU. A stride-1 3x3 stem without max-pool keeps the
     resolution, and stages 2-4 halve it. The token grid is the same as the VGG encoder's (ceil
-    of size / 8 for the input sizes used here, e.g. 80 -> 10, 54 -> 7). At width 1.0 it has the
-    parameters of torchvision resnet18 with the 3x3 stem and no classifier. `width` scales every
-    channel count (parameter-matched controls, Codex 2026-11-30)."""
+    of size / 8 for the input sizes used here, e.g. 80 -> 10, 54 -> 7). It has the parameters
+    of torchvision resnet18 with the 3x3 stem and no classifier."""
 
-    def __init__(self, dropout: float = 0.1, width: float = 1.0) -> None:
+    def __init__(self, dropout: float = 0.1) -> None:
         super().__init__()
-        ch = scaled_channels((64, 128, 256, 512), width)
+        ch = (64, 128, 256, 512)
         layers: list[nn.Module] = [
             nn.Conv2d(3, ch[0], 3, 1, 1, bias=False),
             nn.BatchNorm2d(ch[0]),
@@ -199,7 +195,7 @@ class TokenEncoder(nn.Module):
     """VGG encoder -> (B, h*w, C) tokens in raster order plus learned row/column embeddings.
 
     input_size sets the token grid (54 -> 7x7, 64 -> 8x8, 80 -> 10x10). With stn_out an affine
-    spatial transformer warps the input to stn_out x stn_out before the CNN (improvement I4).
+    spatial transformer warps the input to stn_out x stn_out before the CNN (RSTA-GRU).
     """
 
     def __init__(
@@ -209,7 +205,6 @@ class TokenEncoder(nn.Module):
         input_size: int = 54,
         stn_out: int | None = None,
         backbone: str = "vgg",
-        width: float = 1.0,
     ) -> None:
         super().__init__()
         self.stn = AffineSTN(stn_out) if stn_out else None
@@ -217,9 +212,9 @@ class TokenEncoder(nn.Module):
             g = vgg_grid(stn_out or input_size)
             grid = (g, g)
         if backbone == "resnet":
-            self.cnn = ResNetEncoder(dropout, width)
+            self.cnn = ResNetEncoder(dropout)
         else:
-            self.cnn = VggEncoder(scaled_channels((64, 128, 256, 512), width), dropout=dropout)
+            self.cnn = VggEncoder((64, 128, 256, 512), dropout=dropout)
         c = self.cnn.out_channels
         self.grid, self.dim = grid, c
         self.row = nn.Parameter(torch.randn(grid[0], c) * 0.02)
@@ -250,7 +245,6 @@ class GRUDecoderRecognizer(nn.Module):
     # Right-to-left decoder (opt-in, build(reverse_target=True)): trained on the reversed digit
     # string. Every decoded string is reversed back, so predictions always read left-to-right.
     reverse_target = False
-    ctc_weight = 0.0  # Phase B idea 5, subclasses with their own __init__ (Mamba) keep 0
 
     def __init__(
         self,
@@ -265,20 +259,15 @@ class GRUDecoderRecognizer(nn.Module):
         input_size: int = 54,
         stn_out: int | None = None,
         backbone: str = "vgg",
-        ctc_weight: float = 0.0,
-        width: float = 1.0,
     ) -> None:
         super().__init__()
         self.max_len, self.hidden, self.layers = max_len, hidden, layers
         self.length_loss_weight = length_loss_weight
         self.label_smoothing = label_smoothing
-        self.ctc_weight = ctc_weight
         self.encoder = TokenEncoder(
-            dropout=dropout, input_size=input_size, stn_out=stn_out, backbone=backbone, width=width
+            dropout=dropout, input_size=input_size, stn_out=stn_out, backbone=backbone
         )
         c = self.encoder.dim
-        # Phase B idea 5: auxiliary CTC head on the column sequence (token map averaged over rows)
-        self.ctc_head = nn.Linear(c, 11) if ctc_weight > 0 else None
         self.attn = AdditiveAttention(hidden, c, attn_dim) if self.attention else None
         self.emb = nn.Embedding(VOCAB, emb_dim)
         self.cells = nn.ModuleList(
@@ -320,8 +309,6 @@ class GRUDecoderRecognizer(nn.Module):
         """Teacher-forced pass. Returns logits (B, T, VOCAB), length logits (B, 5) and the
         attention weights (B, T, L) or None, with T = max_len + 1."""
         feats, mean, kp = self.encode(images)
-        if getattr(self, "ctc_head", None) is not None:
-            self._feats = feats  # reused by ctc_aux_loss, so the encoder runs once per batch
         with _fp32(feats):
             h = self.init_state(mean)
             prev = torch.full_like(tokens[:, 0], SOS)
@@ -336,7 +323,7 @@ class GRUDecoderRecognizer(nn.Module):
 
     def loss(self, b: OcrBatch) -> torch.Tensor:
         logits, length_logits, _ = self(b.images, b.tokens)
-        ls = getattr(self, "label_smoothing", 0.0)  # subclasses with their own __init__
+        ls = self.label_smoothing
         tok = F.cross_entropy(
             logits.float().reshape(-1, VOCAB),
             b.tokens.reshape(-1),
@@ -344,22 +331,7 @@ class GRUDecoderRecognizer(nn.Module):
             label_smoothing=ls,
         )
         length = F.cross_entropy(length_logits.float(), b.lengths, label_smoothing=ls)
-        total = tok + self.length_loss_weight * length
-        if getattr(self, "ctc_head", None) is not None:
-            total = total + self.ctc_weight * self.ctc_aux_loss(b)
-        return total
-
-    def ctc_aux_loss(self, b: OcrBatch) -> torch.Tensor:
-        """CTC over the token-map columns. Class 0 is the blank and class 1 + d is digit d. It
-        only shapes the encoder. Decoding stays the attention beam search."""
-        feats = self._feats
-        gh, gw = self.encoder.grid
-        cols = feats.view(feats.shape[0], gh, gw, -1).mean(1)  # (B, gw, C)
-        with _fp32(cols):
-            head = self.ctc_head
-            assert head is not None
-            logits = head(cols)
-        return ctc_loss(logits, b.tokens)
+        return tok + self.length_loss_weight * length
 
     # --- decoding ----------------------------------------------------------------
 
@@ -780,7 +752,7 @@ DECODING_TEXT = {
 
 
 def decoder_family(model: nn.Module) -> str:
-    """gru (every GRUDecoderRecognizer, Phase 1 and 2), ctc or multihead."""
+    """gru (every GRUDecoderRecognizer), ctc or multihead."""
     if isinstance(model, GRUDecoderRecognizer):
         return "gru"
     if isinstance(model, CTCRecognizer):
@@ -819,8 +791,7 @@ def build(
     reverse_target: bool = False,
     **extra,
 ) -> nn.Module:
-    """Model from its config kind: attention, pooled, multihead or ctc (Phase 1), or
-    mamba_attention or gru_mixer_attention (Phase 2, see ocr_mamba). reverse_target=True
+    """Model from its config kind: attention, pooled, multihead or ctc. reverse_target=True
     (GRU decoders only) makes a right-to-left decoder. It adds no parameter."""
     model = _build(kind, args, max_len, **extra)
     if reverse_target:
@@ -832,10 +803,6 @@ def build(
 
 def _build(kind: str, args: dict | None, max_len: int, **extra) -> nn.Module:
     args = dict(args or {})
-    if kind in ("mamba_attention", "gru_mixer_attention", "ss2d_attention", "zigzag_attention"):
-        from dl_final_prj.ocr_mamba import build_mixer_recognizer  # lazy: ocr_mamba imports us
-
-        return build_mixer_recognizer(kind, max_len=max_len, **args, **extra)
     if kind in ("attention", "pooled"):
         cls = AttentionGRURecognizer if kind == "attention" else PooledGRURecognizer
         return cls(max_len=max_len, **args, **extra)
@@ -846,14 +813,23 @@ def _build(kind: str, args: dict | None, max_len: int, **extra) -> nn.Module:
     raise ValueError(f"unknown model kind {kind}")
 
 
-# --- secondary GRU decodings: n-best rescoring (plan 2.3) ---------------------------------
+# --- secondary GRU decodings: n-best rescoring ---------------------------------
 #
 # All of them rerank the frozen n-best list of the primary beam (validation-selected width)
 # and never change the primary result. Lambdas come from LAMBDA_GRID and are selected on the
 # validation split only (select_lambda, ties to the smaller lambda), then applied unchanged to
 # test.
 
-LAMBDA_GRID = (0.0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0)  # plan 2.3 pre-registered grid
+LAMBDA_GRID = (
+    0.0,
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    1.0,
+    1.5,
+    2.0,
+)  # fixed grid, the lambda is selected on validation
 SECONDARY_METHODS = ("mbr_edit", "length_rescore", "bidir_rescore")
 SECONDARY_PLAN_NAMES = {
     "mbr_edit": "mbr_edit_secondary",

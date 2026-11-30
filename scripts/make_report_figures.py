@@ -1,14 +1,19 @@
-# pyright: basic, reportAttributeAccessIssue=false, reportArgumentType=false, reportCallIssue=false, reportIndexIssue=false, reportOptionalSubscript=false, reportOperatorIssue=false
-"""Report figures drawn from the exported CSV files (docs/figures/*.png and .svg).
+# pyright: basic, reportAttributeAccessIssue=false, reportArgumentType=false, reportCallIssue=false, reportIndexIssue=false, reportOptionalSubscript=false, reportOperatorIssue=false, reportReturnType=false
+"""Data figures of the report (docs/figures/*.png and .svg).
 
-timeline, Task 2 condition plot and worst days, Task 3 forest plot, validation versus test, and
-the decoding comparison. The architecture figures are drawn in draw.io (docs/figures/*.drawio).
+Dataset overview and chronological split, Task 2 errors by horizon, example forecasts and the
+days with the largest error gap, Task 3 errors by number length and the decoding comparison.
+Each neural model is shown by its run with the best validation score. The architecture
+diagrams are draw.io files in docs/figures.
 
-Usage: python scripts/make_report_figures.py --results <dir with improve/ phase1/ manifests/>
+Usage  python scripts/make_report_figures.py [--results results] [--npz data/processed/electricity_hourly.npz]
+Needs results/metrics/*.csv from scripts/export_metrics.py, the runs in results/runs and
+results/manifests/split_manifest.json from scripts/prepare_data.py.
 """
 
 import argparse
 import json
+from datetime import date, timedelta
 from pathlib import Path
 
 import matplotlib
@@ -18,6 +23,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from dateutil.easter import easter
 
 INK, GRID = "#1b1b1b", "#e3e3df"
 PASTEL = {  # light fills for bars and blocks, always drawn with a black edge
@@ -39,37 +45,6 @@ C = {
 }
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": "#555", "axes.grid": True, "grid.color": GRID, "axes.axisbelow": True,
                      "axes.spines.top": False, "axes.spines.right": False, "figure.dpi": 150, "svg.fonttype": "none"})  # fmt: skip
-
-
-NAMES = {  # clear model names used in every figure and table of the report
-    "I0": "Attentive VGG-GRU",
-    "I1": "VGG-GRU + bidirectional rescoring",
-    "I2": "VGG-GRU + random resized crop",
-    "I3": "VGG-GRU + label smoothing",
-    "I4": "VGG-GRU + spatial transformer",
-    "I5": "VGG-GRU + 96-px input",
-    "I6": "Improved VGG-GRU",
-    "B4": "ResNet-18 GRU",
-    "B4_ResNet18": "ResNet-18 GRU",
-    "B5": "Improved VGG-GRU + CTC loss",
-    "B5_CTC_aux": "Improved VGG-GRU + CTC loss",
-    "R18-L": "ResNet-18 GRU (narrow)",
-    "VGG-H": "Improved VGG-GRU (wide)",
-    "SS2D": "VGG + SS2D Mamba mixer",
-    "SS2D-ctrl": "VGG + BiGRU mixer (SS2D control)",
-    "SS2D_ctrl": "VGG + BiGRU mixer (SS2D control)",
-    "Zigzag": "VGG + zigzag Mamba mixer",
-    "Zigzag-ctrl": "VGG + BiGRU mixer (zigzag control)",
-    "Zigzag_ctrl": "VGG + BiGRU mixer (zigzag control)",
-    "I6+5crop": "Improved VGG-GRU + five crops",
-    "CRNN_CTC": "CRNN-CTC",
-    "multihead_CNN": "Multi-head CNN",
-    "pooled_GRU": "VGG-GRU, mean pooling",
-}
-
-
-def nm(x: str) -> str:
-    return NAMES.get(x, x)
 
 
 def tag(ax, s: str) -> None:
@@ -166,19 +141,34 @@ def _daily_rmse(f: Path) -> pd.Series:
     return (g.mean() ** 0.5)[full]
 
 
+def pt_holidays(years) -> set[date]:
+    """Portuguese national holidays (the clients are in Portugal). Corpus Christi, 5 Oct, 1 Nov
+    and 1 Dec were suspended from 2013 to 2015."""
+    out = set()
+    for y in years:
+        e = easter(y)
+        out |= {date(y, 1, 1), date(y, 4, 25), date(y, 5, 1), date(y, 6, 10), date(y, 8, 15)}
+        out |= {date(y, 12, 8), date(y, 12, 25), e, e - timedelta(days=2)}
+        if not 2013 <= y <= 2015:
+            out |= {e + timedelta(days=60), date(y, 10, 5), date(y, 11, 1), date(y, 12, 1)}
+    return out
+
+
 def task2_days(R: Path, out: Path) -> None:
     """Test days with the largest RMSE gap between Window ridge regression and the LSTM encoder-decoder."""
     best = _best_ts_seed(R)
-    runs = R / "phase1/runs/task2"
+    runs = R / "runs/task2"
     ridge = _daily_rmse(
         runs / "ridge_window" / f"seed{best.get('ridge_window', 0)}" / "pred_test.npz"
     )
     lstm = _daily_rmse(runs / "seq2seq" / f"seed{best['seq2seq']}" / "pred_test.npz")
-    dt = pd.read_csv(R / "improve/task2_analysis/daily.csv")
-    dt = dt[dt.split == "test"].set_index("day").daytype
     d = pd.DataFrame({"ridge": ridge, "lstm": lstm}).dropna()
     d["day"] = d.index.strftime("%Y-%m-%d")
-    d["daytype"] = d.day.map(dt)
+    hol = pt_holidays(set(d.index.year))
+    d["daytype"] = [
+        "holiday" if t.date() in hol else "weekend" if t.dayofweek >= 5 else "weekday"
+        for t in d.index
+    ]
     top = d.reindex((d.lstm - d.ridge).abs().sort_values(ascending=False).index).head(10)
     top = top.sort_values("day")
     fig, ax = plt.subplots(figsize=fs("fig_task2_days", 7.4, 3.4))
@@ -215,7 +205,7 @@ TS_STYLE = {
 def task2_horizon(R: Path, out: Path) -> None:
     """Test RMSE, MAE and R2 by horizon. Each model is its run with the lowest validation RMSE."""
     best = _best_ts_seed(R)
-    h = pd.read_csv(R / "phase1/task2_metrics_by_horizon.csv")
+    h = pd.read_csv(R / "metrics/task2_by_horizon.csv")
     h = h[(h.split == "test") & h.horizon.str.match(r"h\d")].copy()
     h["k"] = h.horizon.str[1:].astype(int)
     fig, axes = plt.subplots(1, 3, figsize=fs("fig_task2_horizon", 11, 5.2))
@@ -240,22 +230,22 @@ def task2_horizon(R: Path, out: Path) -> None:
 
 def _best_ts_seed(R: Path) -> dict[str, int]:
     """Run of each Task 2 model with the lowest pooled validation RMSE. Test data never selects."""
-    by = pd.read_csv(R / "phase1/task2_metrics_by_seed.csv")
+    by = pd.read_csv(R / "metrics/task2_by_run.csv")
     v = by[by.split == "val"]
     return {str(m): int(g.loc[g.RMSE.idxmin(), "seed"]) for m, g in v.groupby("model")}
 
 
 def _best_ocr_seed(R: Path, model: str, setting: str) -> int:
     """Run of a Task 3 model with the highest validation exact match."""
-    by = pd.read_csv(R / "phase1/task3_metrics_by_seed.csv")
+    by = pd.read_csv(R / "metrics/task3_by_run.csv")
     v = by[(by.model == model) & (by.setting == setting) & (by.split == "val")]
-    return int(v.groupby("seed").exact_match.max().idxmax())
+    return int(v.set_index("seed").exact_match.idxmax())
 
 
 def task2_forecast(R: Path, out: Path) -> None:
     """One test week and one day of t+2 forecasts, each model shown by its best run."""
     best = _best_ts_seed(R)
-    runs = R / "phase1/runs/task2"
+    runs = R / "runs/task2"
     models = [m for m in TS_NAMES if m != "seasonal_daily" and (runs / m).exists()]
     p = {m: np.load(runs / m / f"seed{best.get(m, 0)}" / "pred_test.npz") for m in models}
     ref = p["seq2seq"]
@@ -300,7 +290,7 @@ def task3_length(R: Path, out: Path) -> None:
 
     Each baseline is shown by its run with the highest validation exact match.
     """
-    root = R / "phase1/runs/task3"
+    root = R / "runs/task3"
     rows = {}
     for m in OCR_BASE:
         seed = _best_ocr_seed(R, m, "A_oracle_crop")
@@ -330,6 +320,8 @@ def task3_length(R: Path, out: Path) -> None:
     axes[1].set_xticks(range(3))
     axes[1].set_xticklabels(["too short", "too long", "wrong digit"], fontsize=10.5)
     axes[1].set_ylabel("share of test images (%)", fontsize=11)
+    tag(axes[0], "(a)")
+    tag(axes[1], "(b)")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     fig.legend(
@@ -344,9 +336,9 @@ def task3_length(R: Path, out: Path) -> None:
     save(fig, out, "fig_task3_length")
 
 
-def dataset_overview(R: Path, out: Path) -> None:
+def dataset_overview(R: Path, out: Path, npz: Path) -> None:
     """MT_235 two weeks, mean daily profile on weekdays and weekends, autocorrelation."""
-    z = np.load(R / "data/electricity_hourly.npz")
+    z = np.load(npz)
     names = [str(n) for n in z["names"]]
     hours = pd.DatetimeIndex(z["hours"])
     y = z["values"][:, names.index("MT_235")]
@@ -386,13 +378,14 @@ def dataset_overview(R: Path, out: Path) -> None:
 
 
 def decoding(R: Path, out: Path) -> None:
-    d = pd.read_csv(R / "phase1/task3_metrics_by_seed.csv")
+    d = pd.read_csv(R / "metrics/task3_decoding.csv")
+    d = d[d.split == "test"]
     keep = {
-        "test_greedy": "greedy (diagnostic)",
-        "test_beam_primary": "beam (primary)",
-        "test_mbr_edit_secondary": "MBR edit",
-        "test_length_rescore_secondary": "length rescoring",
-        "test_dram_fb_secondary": "DRAM forward-backward",
+        "greedy": "greedy (diagnostic)",
+        "beam_primary": "beam (primary)",
+        "mbr_edit": "MBR edit",
+        "length_rescore": "length rescoring",
+        "bidir_rescore": "right-to-left rescoring",
     }
     fig, axes = plt.subplots(1, 2, figsize=fs("fig_task3_decoding", 8.6, 3.4))
     for ax, (setting, model) in zip(
@@ -400,9 +393,9 @@ def decoding(R: Path, out: Path) -> None:
         (("A_oracle_crop", "cnn_attention_gru"), ("B_whole_image", "cnn_attention_gru_whole")),
         strict=True,
     ):
-        s = d[(d.model == model) & d.split.isin(keep)]
+        s = d[(d.model == model) & d.decoding.isin(keep)]
         bs = _best_ocr_seed(R, model, setting)  # run with the highest validation exact match
-        g = s[s.seed == bs].set_index("split").exact_match.reindex(list(keep)).to_frame("mean")
+        g = s[s.seed == bs].set_index("decoding").exact_match.reindex(list(keep)).to_frame("mean")
         ax.bar(
             range(len(g)),
             g["mean"] * 100,
@@ -422,10 +415,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--results", default="results")
     ap.add_argument("--out", default="docs/figures")
+    ap.add_argument("--npz", default="data/processed/electricity_hourly.npz")
     a = ap.parse_args()
     R, out = Path(a.results), Path(a.out)
+    dataset_overview(R, out, Path(a.npz))
+    print("wrote dataset_overview")
     for f in (
-        dataset_overview,
         timeline,
         task2_days,
         task2_horizon,

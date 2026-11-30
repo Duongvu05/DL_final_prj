@@ -1,4 +1,4 @@
-"""Task 3 improvement study (plan Section 3): RandomResizedCrop, label smoothing, STN, resolution."""
+"""Task 3 parts of RSTA-GRU: random resized crop, label smoothing, spatial transformer, ResNet-18."""
 
 from pathlib import Path
 
@@ -68,7 +68,7 @@ def test_identity_stn_does_not_warp():
     assert torch.allclose(stn.theta(x), torch.tensor([[1.0, 0, 0], [0, 1.0, 0]]).expand(2, 2, 3))
 
 
-def test_default_model_keeps_phase1_state_dict_keys():
+def test_default_model_keeps_the_baseline_state_dict_keys():
     old = build("attention", {"hidden": 256, "layers": 2, "attn_dim": 256, "emb_dim": 64})
     assert not any(k.startswith("encoder.stn") for k in old.state_dict())
     assert old.encoder.grid == (7, 7)
@@ -87,42 +87,38 @@ def test_label_smoothing_changes_the_loss_only_when_set():
     assert torch.isfinite(l1) and not torch.isclose(l0, l1)
 
 
-@pytest.mark.parametrize(
-    "path,models",
-    [
-        ("configs/improve_task3.yaml", {"i2_rrc", "i3_ls"}),
-        ("configs/improve_task3_whole.yaml", {"i2_rrc_whole", "i3_ls_whole", "i4_stn_whole"}),
-        ("configs/improve_task3_whole96.yaml", {"i5_res96_whole", "i6_combo_whole"}),
-    ],
-)
-def test_improvement_configs_change_one_factor(path, models):
-    cfg = yaml.safe_load((ROOT / path).read_text())
-    base_name = "phase1_task3.yaml" if "whole" not in path else "phase1_task3_whole.yaml"
-    base = yaml.safe_load((ROOT / "configs" / base_name).read_text())
-    assert set(cfg["models"]) == models and cfg["phase"] == "improve"
-    p0 = base["models"]["cnn_attention_gru" if "whole" not in path else "cnn_attention_gru_whole"]
-    for k in ("fit", "batch_size", "length_loss_weight", "color_jitter", "max_len", "seeds"):
-        assert cfg[k] == base[k], k
-    for m in cfg["models"].values():
-        extra = {k: v for k, v in m["args"].items() if k not in p0["args"]}
-        assert set(extra) <= {"label_smoothing", "stn_out", "input_size"}
-        assert {k: v for k, v in m["args"].items() if k in p0["args"]} == p0["args"]
+def test_rsta_gru_config_builds_the_reported_model():
+    cfg = yaml.safe_load((ROOT / "configs/task3_rsta_gru.yaml").read_text())
+    m = cfg["models"]["rsta_gru"]
+    model = build(
+        m["kind"], m["args"], cfg["max_len"], length_loss_weight=cfg["length_loss_weight"]
+    )
+    assert sum(p.numel() for p in model.parameters() if p.requires_grad) == 12_873_176
+    assert model.encoder.grid == (10, 10) and model.encoder.stn is not None
+    assert m["data"]["rrc_scale"] == [0.7, 1.0] and cfg["crop"] == 80 and cfg["size"] == 96
 
 
-def test_resnet_backbone_and_ctc_aux_loss():
+@pytest.mark.parametrize("setting", ["task3_setting_a.yaml", "task3_setting_b.yaml"])
+def test_rrc_example_models_differ_from_the_baseline_only_in_the_crop(setting):
+    cfg = yaml.safe_load((ROOT / "configs" / setting).read_text())
+    suf = "_whole" if "_b" in setting else ""
+    base, rrc = (
+        cfg["models"][f"cnn_attention_gru{suf}"],
+        cfg["models"][f"cnn_attention_gru_rrc{suf}"],
+    )
+    assert rrc["args"] == base["args"] and rrc["kind"] == base["kind"] == "attention"
+    assert rrc["data"] == {"rrc_scale": [0.7, 1.0], "rrc_ratio": [0.75, 1.3333]}
+
+
+def test_resnet_backbone_trains():
     import torch
 
-    from dl_final_prj.ocr_models import AttentionGRURecognizer
     from dl_final_prj.svhn import DIGIT0, EOS, PAD
 
-    m = AttentionGRURecognizer(
-        hidden=16, attn_dim=16, input_size=80, backbone="resnet", ctc_weight=0.3
-    )
+    m = AttentionGRURecognizer(hidden=16, attn_dim=16, input_size=80, backbone="resnet")
     assert m.encoder.grid == (10, 10)
     x = torch.randn(2, 3, 80, 80)
     assert m.encoder(x).shape == (2, 100, 512)
-    plain = AttentionGRURecognizer(hidden=16, attn_dim=16, input_size=80)
-    assert getattr(plain, "ctc_head", None) is None  # existing models are unchanged
 
     class B:  # minimal OcrBatch stand-in
         images = x
@@ -134,4 +130,4 @@ def test_resnet_backbone_and_ctc_aux_loss():
     loss = m.loss(B())
     assert torch.isfinite(loss)
     loss.backward()
-    assert m.ctc_head.weight.grad is not None
+    assert m.encoder.cnn.net[0].weight.grad is not None

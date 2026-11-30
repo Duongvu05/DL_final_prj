@@ -1,43 +1,43 @@
-"""Secondary Task 3 decodings of finished GRU-decoder runs (plan 2.3), no training.
+"""Secondary Task 3 decodings of finished GRU-decoder runs (decoding analysis), no training.
 
 The primary result of a run (metrics.json, validation-selected beam) is never touched. This
 script reloads ckpt.pt's best_state of a left-to-right (L2R) run, builds the n-best list of
 its primary beam (nbest_{val,test}.json.gz, reused when present and matching) and reranks it:
 
-- mbr_edit (plan name mbr_edit_secondary): edit-distance minimum Bayes risk over the n-best
+- mbr_edit: edit-distance minimum Bayes risk over the n-best
   list (Kumar and Byrne 2004). No tuned parameter.
-- length_rescore (length_rescore_secondary): primary score + lambda * log P_length.
-- bidir_rescore (dram_fb_secondary, only with a paired right-to-left run): DRAM-style
+- length_rescore: primary score + lambda * log P_length.
+- bidir_rescore (only with a paired right-to-left run): DRAM-style
   forward-backward rescoring (Ba et al. 2015), (log P_L2R + lambda * log P_R2L(reverse)) /
   tokens. The R2L run is the same model trained with `reverse_target: true`
-  (configs/phase1_task3_r2l.yaml, phase1_task3_whole_r2l.yaml). L2R seed s pairs with R2L
+  (configs/task3_setting_a_r2l.yaml, task3_setting_b_r2l.yaml). L2R seed s pairs with R2L
   seed s.
 
 Selection uses the validation split only. Every validation n-best list and every lambda is
 fixed before any test image is decoded (the test split is not even loaded until then).
 Lambdas come from ocr_models.LAMBDA_GRID, ties to the smaller lambda.
 
-Reported values follow the plan's setting-level rule when the seeds of one model and setting
+Reported values follow a setting-level rule when the seeds of one model and setting
 are passed together (--root ... --seeds 0 1 2). The primary beam width is the width with the
 best mean validation exact match across the seeds (metrics.json decoding.val_by_width), and
 the n-best list of every seed is built at that width. Each lambda is the one with the best mean
 validation exact match across the seeds. Both are applied unchanged to every seed and to test.
 Each seed's own lambda is kept as a labelled diagnostic ("per_run"). With a single run the
-width and lambdas are that run's own (selection_scope "single_run"), with a warning that this
-is not the plan's rule. rescoring.json records the scope and whether the seeds are 0, 1, 2
-(plan_conformant).
+width and lambdas are that run's own (selection_scope "single_run"). rescoring.json records
+the scope and whether the seeds are 0, 1, 2.
 
 Outputs in each L2R run directory: rescoring.json (per method: hyperparameter, validation and
 test metrics.sequence_report), pred_val_{method}.json and pred_test_{method}.json with the
 reported lambda (plus pred_{val,test}_{method}_per_run.json with several runs),
 nbest_val.json.gz and nbest_test.json.gz.
-The cache suffix, crop and smoke limits of each run come from its fingerprint.json, so Phase 1
-and Phase 2 runs in both settings work.
+The cache suffix, crop and smoke limits of each run come from its fingerprint.json, so runs of
+both settings work.
 
 Examples:
-  rescore_task3.py --root results/phase1 --model cnn_attention_gru \\
+  rescore_task3.py --root results --model cnn_attention_gru \\
       --r2l-model cnn_attention_gru_r2l --seeds 0 1 2
-  rescore_task3.py --l2r results/phase2/runs/task3/t3_m0/seed0
+  rescore_task3.py --root results --model cnn_attention_gru_whole \\
+      --r2l-model cnn_attention_gru_whole_r2l --seeds 0 1 2
 """
 
 import argparse
@@ -91,15 +91,15 @@ OTHER_WIDTH_TEXT = (
     "rank 1 of an n-best list whose width differs from the validation-selected primary width "
     "(--nbest-width), a diagnostic, not the primary result"
 )
-PLAN_SEEDS = (0, 1, 2)  # the plan's Task 3 seeds, over which width and lambdas are pooled
+PLAN_SEEDS = (0, 1, 2)  # the Task 3 seeds, over which width and lambdas are pooled
 SETTING_TEXT = (
-    "setting-level selection (plan 2.3): the beam width (from metrics.json val_by_width) and "
+    "setting-level selection: the beam width (from metrics.json val_by_width) and "
     "each lambda maximise the mean validation exact match across the given runs (seeds), ties "
     "to the smaller value, and are applied unchanged to every run and to test"
 )
 SINGLE_RUN_TEXT = (
     "single-run selection: width and lambda selected on this run's validation split alone. "
-    "Not the plan's setting-level rule, which needs all seeds in one call"
+    "Not the setting-level rule, which needs all seeds in one call"
 )
 PER_RUN_TEXT = (
     "diagnostic only: lambda selected on this run's own validation split at the setting-level "
@@ -175,7 +175,7 @@ def pooled_lambdas(val_tables: Sequence[dict]) -> dict[str, tuple[float, dict[fl
 
 
 def setting_width(val_by_width: Sequence[Mapping[str, float]]) -> tuple[int, dict[int, float]]:
-    """Setting-level primary beam width (plan 2.3): the width with the best mean validation
+    """Setting-level primary beam width: the width with the best mean validation
     exact match across the runs (seeds), ties to the smaller width. val_by_width are the
     metrics.json decoding.val_by_width tables of the runs, all over the same widths."""
     if not val_by_width or not val_by_width[0]:
@@ -201,9 +201,9 @@ def rescore_core(
     fixed.
 
     With several runs (the seeds of one model and setting) the reported lambda of each method
-    is the plan's setting-level lambda (mean validation exact match across the runs), the same
+    is the setting-level lambda (mean validation exact match across the runs), the same
     for every run. Each run's own selection is kept as a labelled diagnostic ("per_run"). With
-    one run the reported lambda is that run's selection (scope "single_run", not the plan's
+    one run the reported lambda is that run's selection (scope "single_run", not the setting-level
     rule). Returns per run {"scope", "val_tables", "lambdas" (reported), "setting" (method ->
     (lambda, mean table)) or None, "per_run_lambdas", "preds": {split: {method: preds}},
     "per_run_preds" (scope "setting" only), "test_labels"}."""
@@ -315,7 +315,7 @@ def load_model(run: Run, device: str) -> GRUDecoderRecognizer:
         ro.reverse_target(cfg),
         length_loss_weight=cfg["length_loss_weight"],
     )
-    model.load_state_dict(ro.strip_compile_prefix(ck["best_state"]))
+    model.load_state_dict(ck["best_state"])
     assert isinstance(model, GRUDecoderRecognizer)
     return model.to(device).eval()
 
@@ -395,7 +395,7 @@ def main() -> None:
     )
     ap.add_argument("--l2r", nargs="+", type=Path, help="left-to-right run directories")
     ap.add_argument("--r2l", nargs="+", type=Path, help="paired right-to-left run directories")
-    ap.add_argument("--root", type=Path, help="results root of a phase, e.g. results/phase1")
+    ap.add_argument("--root", type=Path, help="results root, e.g. results")
     ap.add_argument("--model", help="with --root: L2R model name")
     ap.add_argument("--r2l-model", help="with --root: R2L model name")
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2], help="with --root")
@@ -437,7 +437,7 @@ def main() -> None:
         if len(keys) != 1 or len({json.dumps(r.mcfg, sort_keys=True) for r in runs}) != 1:
             raise SystemExit("pooling needs runs of one model and one setting")
 
-    # primary width: the plan's setting-level width with several runs, else the run's own
+    # primary width: the setting-level width with several runs, else the run's own
     per_run_width = [int(r.metrics["decoding"]["width"]) for r in runs]
     width_table = None
     if len(runs) > 1:
@@ -452,10 +452,10 @@ def main() -> None:
     plan_conformant = len(runs) > 1 and seeds == list(PLAN_SEEDS)
     if not plan_conformant:
         logger.warning(
-            f"seeds {seeds}: the plan selects the beam width and the lambdas once per model and "
+            f"seeds {seeds}: the setting-level rule selects the beam width and the lambdas once per model and "
             f"setting over seeds {list(PLAN_SEEDS)}, so these numbers are "
             f"{'a single-run selection' if scope == 'single_run' else 'a partial-seed selection'}"
-            ", not the plan's reported values"
+            ", not the reported setting-level values"
         )
 
     device = pick_device()

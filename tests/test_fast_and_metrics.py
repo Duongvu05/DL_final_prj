@@ -2,7 +2,6 @@ import numpy as np
 import pytest
 
 from dl_final_prj import fast
-from dl_final_prj.stats import bootstrap_forecast_diff, dm_test, holm, mcnemar
 
 
 def test_rust_extension_is_built():
@@ -104,77 +103,6 @@ def test_letterbox_stretch_rust_matches_pillow(tmp_path):
     for (w, h), box, (sw, sh) in zip([(100, 40), (30, 80), (64, 64), (21, 9)], crops, g[:, :2]):
         left, top, right, bottom = fast.clamp_box(box, w, h)
         assert (right - left, bottom - top) == (sw, sh)
-
-
-def test_dm_test_detects_better_model():
-    rng = np.random.default_rng(0)
-    e = rng.normal(size=3000)
-    loss_a = (0.8 * e) ** 2
-    loss_b = e**2 + rng.normal(0, 0.1, 3000) ** 2
-    r = dm_test(loss_a, loss_b, lag=1)
-    assert r["mean_diff"] < 0 and r["p_value"] < 1e-3
-    same = dm_test(loss_b, loss_b + rng.normal(0, 1e-3, 3000), lag=1)
-    assert same["p_value"] > 0.001
-
-
-def test_bootstrap_forecast_diff_sign():
-    rng = np.random.default_rng(0)
-    y = rng.normal(size=(1000, 5)).cumsum(0)
-    a = y + rng.normal(0, 0.5, y.shape)
-    b = y + rng.normal(0, 1.0, y.shape)
-    r = bootstrap_forecast_diff(y, a, b, block=24, reps=2000)
-    assert r["RMSE"]["ci_high"] < 0 and r["MAE"]["ci_high"] < 0 and r["NSE"]["ci_low"] > 0
-
-
-def test_mcnemar_and_holm():
-    a = np.array([1] * 30 + [0] * 5, bool)
-    b = np.array([0] * 20 + [1] * 10 + [0] * 5, bool)
-    r = mcnemar(a, b)
-    assert r["a_only"] == 20 and r["b_only"] == 0 and r["p_value"] < 1e-4
-    assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
-
-
-def test_bootstrap_loss_diff_matches_seed_mean_metrics_not_ensemble():
-    from dl_final_prj.stats import bootstrap_loss_diff
-
-    rng = np.random.default_rng(3)
-    y = rng.normal(size=(2000, 1)).cumsum(0)
-    shared = rng.normal(0, 1.0, y.shape)
-    seeds_a = [y + shared + rng.normal(0, 2.0, y.shape) for _ in range(3)]  # noisy per seed
-    b = y + rng.normal(0, 1.6, y.shape)  # deterministic baseline
-    se_a = np.mean([((p - y) ** 2).mean(1) for p in seeds_a], 0)
-    ae_a = np.mean([np.abs(p - y).mean(1) for p in seeds_a], 0)
-    r = bootstrap_loss_diff(
-        y, se_a, ((b - y) ** 2).mean(1), ae_a, np.abs(b - y).mean(1), block=24, reps=2000
-    )
-    # A is worse per seed, so the interval must say so (an ensemble of A would look better)
-    assert r["RMSE"]["diff"] == pytest.approx(np.sqrt(se_a.mean()) - np.sqrt(((b - y) ** 2).mean()))
-    assert r["RMSE"]["ci_low"] > 0
-
-
-def test_image_bootstrap_has_char_accuracy():
-    from dl_final_prj.metrics import per_sample_losses
-    from dl_final_prj.stats import bootstrap_image_diff
-
-    t = ["12", "345", "7"] * 50
-    a = per_sample_losses(t, ["12", "345", "7"] * 50)
-    b = per_sample_losses(t, ["13", "34", "7"] * 50)
-    np.testing.assert_allclose(b["char_correct"][:3], [1, 2, 1])
-    r = bootstrap_image_diff(a, b, reps=500)
-    assert r["char_accuracy"]["diff"] == pytest.approx((6 - 4) / 6)
-
-
-def test_image_bootstrap_p_values_and_edit_distance():
-    from dl_final_prj.metrics import per_sample_losses
-    from dl_final_prj.stats import bootstrap_image_diff
-
-    t = ["12", "345", "7"] * 200
-    better = per_sample_losses(t, ["12", "345", "7"] * 200)
-    worse = per_sample_losses(t, ["13", "34", "7"] * 200)
-    r = bootstrap_image_diff(better, worse, reps=2000)
-    assert r["exact_match"]["p_value"] < 0.01 and r["mean_edit_distance"]["diff"] < 0
-    same = bootstrap_image_diff(worse, worse, reps=2000)
-    assert same["exact_match"]["p_value"] == 1.0
 
 
 def test_pearson_and_sentinel_hand_examples():

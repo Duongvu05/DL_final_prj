@@ -1,8 +1,8 @@
-"""Seasonal-residual recurrent forecasters for Task 1 (BiGRU-2) and Task 2 (LSTM seq2seq).
+"""Seasonal-residual LSTM encoder-decoder forecasters for Task 2 (SR-LSTM and its variants).
 
 Every model maps an electricity Batch to (pred (B, H) standardized residuals, aux dict). The
 kW forecast is ElectricityData.inverse(pred, origins), i.e. y(tau-24) plus the unscaled
-residual (plan Sections 2.1 and 2.2).
+residual.
 """
 
 import torch
@@ -34,70 +34,6 @@ class AdditiveAttention(nn.Module):
         return context, weights
 
 
-class BiRNNForecaster(nn.Module):
-    """Task 1. Seasonal-residual (attentive) BiGRU-2 over the 168-hour target-only window.
-
-    The final state is the concat of the last-layer forward and backward final states. With
-    attention, a Bahdanau MLP scores all encoder outputs with the final state as query. The
-    head sees [final, context (if attention), target features of every horizon flattened] and
-    is LayerNorm -> Linear(head_dim) -> GELU -> Dropout -> Linear(H) standardized residuals.
-
-    With linear_skip=True a linear highway (the AR component of LSTNet, Lai et al. 2018) maps
-    the standardized target window x[:, :, 0] and the flattened target features straight to the
-    H outputs and is added to the network output. The two parts are trained jointly, so the
-    network only has to learn a nonlinear correction on top of a full-window linear model.
-    """
-
-    def __init__(
-        self,
-        n_features: int,
-        horizon: int = 1,
-        n_target_feats: int = 10,
-        hidden: int = 64,
-        layers: int = 2,
-        dropout: float = 0.2,
-        attention: bool = True,
-        attn_dim: int = 128,
-        head_dim: int = 128,
-        cell: str = "gru",
-        linear_skip: bool = False,
-        lookback: int = 168,
-    ) -> None:
-        super().__init__()
-        rnn = {"gru": nn.GRU, "lstm": nn.LSTM}[cell]
-        self.rnn = rnn(
-            n_features, hidden, layers, batch_first=True, bidirectional=True, dropout=dropout
-        )
-        self.cell = cell
-        state_dim = 2 * hidden
-        self.attn = AdditiveAttention(state_dim, state_dim, attn_dim) if attention else None
-        feat = state_dim * (2 if attention else 1) + horizon * n_target_feats
-        self.head = nn.Sequential(
-            nn.LayerNorm(feat),
-            nn.Linear(feat, head_dim),
-            nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(head_dim, horizon),
-        )
-        self.skip = nn.Linear(lookback + horizon * n_target_feats, horizon) if linear_skip else None
-
-    def forward(self, b: Batch, teacher_forcing: float = 0.0):
-        out, h = self.rnn(b.x)
-        h_n = h[0] if self.cell == "lstm" else h
-        final = torch.cat([h_n[-2], h_n[-1]], dim=-1)
-        aux = {}
-        parts = [final]
-        if self.attn is not None:
-            ctx, w = self.attn(final, out)
-            parts.append(ctx)
-            aux["attention"] = w
-        parts.append(b.target_feats.flatten(1))
-        pred = self.head(torch.cat(parts, dim=-1))
-        if self.skip is not None:
-            pred = pred + self.skip(torch.cat([b.x[:, :, 0], b.target_feats.flatten(1)], dim=-1))
-        return pred, aux
-
-
 class Seq2SeqForecaster(nn.Module):
     """Task 2. Two-layer LSTM encoder and autoregressive LSTMCell residual decoder.
 
@@ -108,7 +44,7 @@ class Seq2SeqForecaster(nn.Module):
     Linear([h, context]) gives one standardized residual per step.
 
     In training mode the previous residual is the true one from Batch.y with probability
-    `teacher_forcing` (1.0 in Phase 1). In eval mode decoding is fully autoregressive whatever
+    `teacher_forcing` (1.0 for SR-LSTM). In eval mode decoding is fully autoregressive whatever
     the ratio argument.
 
     With linear_skip=True a linear highway (the AR component of LSTNet, Lai et al. 2018) maps
@@ -180,7 +116,7 @@ class Seq2SeqForecaster(nn.Module):
 
 
 class DirectSeq2SeqForecaster(nn.Module):
-    """Task 2 Phase B. Two-layer LSTM encoder and five parallel (non-autoregressive) horizon heads.
+    """Task 2 decoder variant. Two-layer LSTM encoder and five parallel (non-autoregressive) horizon heads.
 
     Head k sees the encoder's top-layer final hidden state, the target features of hour t+k
     (calendar, 10) and a learned horizon embedding. A Linear + tanh turns these into the head's

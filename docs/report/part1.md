@@ -22,7 +22,7 @@ EQ h_t = o_t ⊙ tanh(c_t)
 
 The cell state provides a controlled path through time. It helps the model preserve information over long intervals.
 
-A GRU uses update and reset gates without a separate cell state [2]. The update gate controls how much of the previous state remains. The reset gate controls how much previous information contributes to the candidate state.
+A GRU uses update and reset gates without a separate cell state [2]. In this formulation, the update gate controls how much of the candidate state enters the new state. The complementary gate weight retains the previous state. The reset gate controls how much previous information contributes to the candidate state.
 
 EQ z_t = σ(W_z x_t + U_z h_(t-1) + b_z)
 
@@ -48,7 +48,7 @@ Teacher forcing provides the true previous output during training [18]. This sim
 
 Our SR-LSTM receives the previous residual, target features for the current horizon, and a learned horizon embedding in the forecasting model. The image model receives an embedding of the previous digit and an image context.
 
-FIG fig_generic_encdec | Figure 1. Encoder-decoder with attention. Green boxes are encoder states, orange boxes are decoder states and red boxes are outputs. The dashed arrow shows the context vector that attention builds from all encoder states for each decoder step.
+FIG fig_generic_encdec | Figure 1. Encoder-decoder with attention. Green boxes are encoder states, orange boxes are decoder states and red boxes are outputs. The dashed arrow shows the context for the first decoder step. Later steps receive their own context in the same way.
 
 ## Additive Attention
 
@@ -60,11 +60,11 @@ The scores become normalized attention weights.
 
 EQ α_l = exp(score_l) / Σ_j exp(score_j)
 
-The context vector is a weighted sum of the encoder values.
+The context vector is a weighted sum of encoder values. Here, each value equals its corresponding key, which is an unprojected encoder feature.
 
-EQ c = Σ_l α_l k_l
+EQ c = Σ_l α_l v_l, where v_l = k_l
 
-The decoder combines this context with its current state. Different output steps can therefore use different input positions. In forecasting, the decoder can focus on different hours in the 168-hour input window. In image recognition, each digit step can focus on a different image region.
+The decoder combines this context with its current state. Different output steps can therefore use different input positions. An attention variant was tested for forecasting in Task 2 but was not kept. In image recognition, each digit step can focus on a different image region.
 
 Attention preserves position-specific information that simple pooling would remove. It also supports interactions between states with different dimensions through learned projections.
 
@@ -84,7 +84,7 @@ The final prediction adds the predicted residual to the base.
 
 EQ ŷ(t+h) = b(t+h) + r̂(t+h)
 
-This design lets SR-LSTM focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. This idea relates to the autoregressive component of LSTNet [17].
+This design lets SR-LSTM focus on unusual changes around the daily pattern. Window ridge regression provides a linear comparison that can use the full target window and target features directly. Window ridge regression resembles the linear autoregressive component of LSTNet [17].
 
 For the five-hour task, the model predicts residuals for t+1, t+2, t+3, t+4, and t+5. Each horizon has its own future target features and horizon representation.
 
@@ -110,11 +110,17 @@ Autoregressive decoding assigns a probability to a complete output by multiplyin
 
 EQ P(y_1:L | x) = ∏_(k=1)^L P(y_k | y_(<k), x)
 
-Greedy decoding selects the most likely token at each step. This choice may not produce the most likely complete sequence. Beam search keeps several partial sequences and retains the strongest candidates. Length-aware scoring helps control bias toward short or long outputs.
+Greedy decoding selects the most likely token at each step. This choice may not produce the most likely complete sequence. Beam search keeps several partial sequences and retains the strongest candidates. A length-normalized score divides a hypothesis's log probability by its output length.
+
+EQ S(y) = log P(y | x) / L
 
 Connectionist temporal classification provides another sequence recognition approach [8]. A CTC model produces frame-level distributions with a blank symbol. Repeated labels are merged and blanks are removed during decoding. CTC sums the probabilities of valid alignments between input frames and output labels.
 
-CTC does not require a target position for every input frame. Its alignment is mainly monotonic. An autoregressive attention decoder can model richer dependencies but may suffer from exposure bias. The two approaches therefore provide complementary design choices.
+EQ p(y | x) = Σ_(π ∈ B⁻¹(y)) ∏_t p(π_t | x)
+
+This expression assumes conditional independence of frame outputs given the input x. CTC alignments preserve temporal order and are strictly monotonic. The mapping can merge repeated labels and remove blanks, but it cannot reorder labels.
+
+CTC does not require a target position for every input frame. An autoregressive attention decoder can model richer dependencies but may suffer from exposure bias. The two approaches therefore provide complementary design choices.
 
 ## Evaluation Metrics
 
@@ -142,21 +148,24 @@ EQ r² = corr(y, ŷ)²
 
 A high r² can occur with systematic bias or incorrect scale. Error metrics remain necessary because association and accuracy measure different properties.
 
-For neural models, the tables report the best training run, and deterministic baselines have a single result.
+For neural models, the tables report the best of three training runs selected on validation. Deterministic baselines have a single result.
 
-TABLE Table 1. Metric summary. Each row gives one metric with its formula, its range and how a value is read.
+TABLE Table 1. Metric summary. Each row gives a metric or pairing rule, its range and how to read its value.
 
-| Metric | Formula | Unit or range | Reading |
+| Metric or rule | Formula or pairing | Unit or range | Reading |
 | --- | --- | --- | --- |
 | MAE | mean(abs(y - ŷ)) | Target unit and nonnegative | Average absolute error |
 | RMSE | sqrt(mean((y - ŷ)²)) | Target unit and nonnegative | Penalizes larger errors more strongly |
 | R² | 1 - SSE / SST | At most 1 | Error relative to variation around the mean |
 | NSE | 1 - SSE / SST | At most 1 | Same numerical convention as R² here |
 | Squared Pearson r² | corr(y, ŷ)² | 0-1 | Strength of linear association |
-| Exact match | Correct complete string / all strings | 0-1 | Requires correct length and every digit |
-| Valid-position score | Correct true positions / true positions | 0-1 | Scores only ground-truth positions |
-| Sentinel score | Correct positions / maximum string length | 0-1 | Penalizes missing and extra digits |
+| Valid-position convention | Pair true digits with predictions at true positions for R², NSE, MAE, RMSE and r² | Regression metrics | Ignore extra predicted digits |
+| Sentinel convention | Pair positions through the longer string and code a missing side as 10 for R², NSE, MAE, RMSE and r² | Regression metrics | Penalize missing and extra digits |
+| Exact match | Correct complete strings / all strings | 0-1 | Requires correct length and every digit |
+| Character accuracy | Correct true digit positions / true digit positions | 0-1 | Requires the same digit at the same position |
+| Length accuracy | Correct predicted lengths / all strings | 0-1 | Requires the predicted length to match |
+| Normalized edit distance | Levenshtein distance / longer string length, averaged over images | 0-1 | Lower values indicate closer strings |
 
 For multi-step forecasting, the five predictions correspond to t+1 through t+5 after forecast origin t. A pooled metric combines all forecast origins and horizons. A per-horizon metric shows how error changes with lead time.
 
-For image recognition, the valid-position convention scores only true digit positions. A missing predicted digit receives zero at its true position. Extra predicted digits are invisible. The sentinel convention scores positions up to the longer string and uses 10 for a missing digit on either side. It therefore penalizes both missing and extra digits.
+For image recognition, the valid-position convention forms a pair from each true digit and its prediction. A missing predicted digit is coded as 0, so it counts as correct under these regression metrics when the true digit is 0. Character accuracy does not count a missing digit as correct. Extra predicted digits are ignored. The sentinel convention scores positions up to the longer string and uses 10 for a missing digit on either side.

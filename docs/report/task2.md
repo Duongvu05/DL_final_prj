@@ -1,5 +1,7 @@
 ## 2. Task 2 - Forecasting Multiple Consecutive Future Time Points
 
+This report covers Task 2 and Task 3.
+
 ### 2.1. Dataset Description
 
 This task uses the ElectricityLoadDiagrams20112014 dataset from the UCI Machine Learning Repository [13]. The raw file is `LD2011_2014.txt`. It contains electricity load measurements from 370 customers. Each customer attribute is named from MT_001 to MT_370. The reported unit is kW per 15-minute interval.
@@ -102,11 +104,11 @@ TABLE Table 7. Task 2 models. Each row gives one model with its design and train
 
 The baseline set contains persistence, seasonal daily, seasonal weekly, Seasonal ridge regression, and Window ridge regression [21]. Window ridge regression is the strongest linear baseline. SR-LSTM is the proposed neural model.
 
-FIG fig_task2_arch | Figure 5. Task 2 SR-LSTM. The encoder reads the 168-hour window, and its final states initialize a five-step decoder that adds each predicted residual to the daily seasonal base.
+FIG fig_task2_arch | Figure 5. Task 2 SR-LSTM. The diagram shows the 168-hour MT_235 history, hourly mean and standardization, a two-layer LSTM encoder, its final state, and a five-step decoder that fuses the previous residual, target-hour features described in the text, and a step embedding. The residual head feeds inverse scaling and the daily base to produce each forecast.
 
 ### 2.4. Experimental Results
 
-For each neural model, we report the run with the lowest pooled validation RMSE among three training runs. Validation also drives SR-LSTM early stopping and run choice, while the test set is used only for final evaluation. Deterministic baselines have a single result.
+For the neural model, the table reports the best of three training runs selected by pooled validation RMSE. Validation also drives SR-LSTM early stopping and run choice, while the test set is used only for final evaluation. Deterministic baselines have a single result.
 
 TABLE Table 8. Task 2 test results pooled over the five steps t+1 to t+5. Higher R², NSE and Pearson r² are better, and lower MAE and RMSE in kW are better.
 
@@ -121,7 +123,7 @@ TABLE Table 8. Task 2 test results pooled over the five steps t+1 to t+5. Higher
 
 Window ridge regression gives the best model on the test period, with RMSE of 70.76 kW and MAE of 40.97 kW. SR-LSTM (ours) reaches 73.00 kW test RMSE.
 
-A possible reason is that the load series contains strong seasonal structure and the full input window provides useful lagged information. Study [23] compares linear models with Transformers at long horizons, while this task uses an LSTM at five hours. The result is consistent with these studies but is not a direct test. Closed-form least-squares linear models are also strong forecasters [24]. Window ridge regression is a closed-form linear model over the full input window.
+A possible reason is that the load series contains strong seasonal structure and the full input window provides useful lagged information. Studies [23, 24] report strong performance from linear forecasting models, although they do not directly test an LSTM at five hours. Window ridge regression is a closed-form linear model over the full input window.
 
 An additive attention variant uses the decoder state before each update as the query for additive attention [4]. It has 110,033 parameters and validation RMSE of 84.02 kW, higher than SR-LSTM's 82.30 kW, so it is not kept. Direct horizon heads reached 83.82 kW validation RMSE, and scheduled sampling reached 83.61 kW. Neither improved on SR-LSTM, so neither is kept.
 
@@ -138,7 +140,7 @@ TABLE Table 9. Task 2 validation results pooled over the five steps t+1 to t+5. 
 | Window ridge regression [21] | 0.9043 | 0.9043 | 49.44 | 88.32 | 0.9045 |
 | SR-LSTM (ours) | 0.9169 | 0.9169 | 48.59 | 82.30 | 0.9173 |
 
-SR-LSTM (ours) has the lowest validation RMSE at 82.30 kW, while Window ridge regression reaches 88.32 kW. This validation comparison favors the neural model and is not fully independent because validation drives SR-LSTM early stopping and run choice, while ridge uses validation only to choose one alpha. The reversal between validation and test results may reflect a shift between the validation period from October to May and the test period from May to December. It does not show that SR-LSTM is better.
+SR-LSTM (ours) has the lowest validation RMSE at 82.30 kW, while Window ridge regression reaches 88.32 kW. This validation comparison is not fully independent because validation drives SR-LSTM early stopping and run choice, while ridge uses validation only to choose one alpha. The reversal between validation and test results may reflect a shift between the validation period from October to May and the test period from May to December. It does not show that SR-LSTM is better.
 
 FIG fig_task2_horizon | Figure 6. Task 2 test error by forecast step. The horizontal axis shows the step from t+1 to t+5, with lower values better for RMSE and MAE and higher values better for R², which equals NSE.
 

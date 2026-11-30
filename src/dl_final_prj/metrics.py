@@ -1,4 +1,4 @@
-"""Metric definitions from docs/experiment_plan.md Section 5.
+"""Metric definitions of the report (Part 1, Table 1).
 
 All inputs are in original units. R2 and NSE share the same denominator (the mean of the
 evaluated targets), so they are numerically equal. Both are reported because the course
@@ -63,7 +63,7 @@ def horizon_report(y: np.ndarray, p: np.ndarray) -> dict[str, dict[str, float]]:
 def align_digits(
     targets: Sequence[str], preds: Sequence[str]
 ) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
-    """Flatten the valid target positions (plan 5.3 primary convention).
+    """Flatten the valid target positions (valid-position convention).
 
     Returns ((sample_idx, position, true_digit, predicted_digit), present). A missing
     predicted digit (early EOS) becomes 0. `present` tells whether the model actually
@@ -137,7 +137,7 @@ def sequence_report(targets: Sequence[str], preds: Sequence[str]) -> dict[str, f
 
 
 def per_sample_losses(targets: Sequence[str], preds: Sequence[str]) -> dict[str, np.ndarray]:
-    """Per-image quantities for paired bootstrap and McNemar tests."""
+    """Per-image exact match, edit distance and digit errors of a prediction list."""
     (idx, _, yt, yp), present = align_digits(targets, preds)
     n = len(targets)
     err = yp - yt

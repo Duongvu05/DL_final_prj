@@ -1,9 +1,11 @@
 # ruff: noqa: RUF001
-"""Generate the architecture diagrams as draw.io files (docs/figures/*.drawio).
+"""Generate the generic encoder-decoder diagram (fig_generic_encdec.drawio, Figure 1).
 
-The diagrams follow the model code (src/dl_final_prj/ts_models.py, ocr_models.py). Open the
-files in draw.io (a local copy runs in docker, see docs/figures/README.md) and export with
-scripts/drawio_export.py. Usage  python scripts/make_drawio.py
+The SR-LSTM diagram (fig_lstm_load_forecasting.drawio) and the Attentive VGG-GRU diagram
+(fig_svhn_recognition.drawio) are edited by hand in draw.io. Export a .drawio file to PDF with
+scripts/drawio_export.py and a local draw.io (see docs/figures/README.md).
+
+Usage  python scripts/make_drawio.py
 """
 
 import itertools
@@ -75,98 +77,6 @@ class Diagram:
         return p
 
 
-def task2() -> None:
-    d = Diagram("fig_task2_arch", 1300, 780)
-    d.box(
-        "Task 2. Residual LSTM encoder-decoder, five forecasts t+1 to t+5",
-        20,
-        10,
-        900,
-        30,
-        "title",
-    )
-    x_in = d.box(
-        "Past window x\n[B, 168, 11]\nstandardized y, y(s-24), y(s-48),\ny(s-168)\nand 7 calendar channels",
-        20,
-        70,
-        265,
-        95,
-        "in",
-    )
-    enc = d.box(
-        "LSTM encoder\n2 layers, hidden 64, dropout 0.2\nreads the 168-hour window\nfinal (h, c) of the top layer",
-        310,
-        70,
-        240,
-        95,
-        "enc",
-    )
-    d.edge(x_in, enc)
-    grp = d.box(
-        "LSTM decoder, one LSTMCell (hidden 64) unrolled over five steps",
-        290,
-        235,
-        930,
-        150,
-        "group",
-    )
-    cells = []
-    for k in range(1, 6):
-        cells.append(
-            d.box(f"step t+{k}\nLSTMCell\nhidden 64", 320 + (k - 1) * 180, 285, 130, 70, "dec")
-        )
-    for a, b in itertools.pairwise(cells):
-        d.edge(a, b, "(h, c)")
-    ins = d.box(
-        "Inputs of step k\nprevious residual r(t+k-1)\n(true value with teacher forcing 1.0 in training, own prediction at test)\ntarget-hour features [B, 5, 10]\nlearned horizon embedding k (16)",
-        20,
-        235,
-        230,
-        150,
-        "in",
-    )
-    d.edge(ins, grp)
-    d.edge(enc, grp, "initial (h, c)")
-    heads = d.box(
-        "Output layer Linear(h_k) gives the standardized residual r̂ for t+1 ... t+5, shape [B, 5]",
-        290,
-        445,
-        930,
-        55,
-        "out",
-    )
-    d.edge(grp, heads)
-    base = d.box(
-        "Daily seasonal base\nb24(t+k) = y(t+k-24), kW, shape [B, 5]\nknown at the origin because k < 24",
-        20,
-        560,
-        330,
-        75,
-        "in",
-    )
-    plus = d.box("+", 640, 570, 50, 50, "op")
-    out = d.box(
-        "Final forecast [B, 5] kW\nŷ(t+k) = b24(t+k) + r̂(t+k)·σ_r + μ_r\nk = 1, 2, 3, 4, 5",
-        800,
-        555,
-        400,
-        80,
-        "out",
-    )
-    d.edge(heads, plus)
-    d.edge(base, plus)
-    d.edge(plus, out)
-    d.box(
-        "Loss. Mean squared error on the standardized residuals, equal weight on the five steps. AdamW, learning rate 5e-4, batch size 128, up to 60 epochs. 76,945 parameters.",
-        20,
-        690,
-        1180,
-        40,
-        "note",
-    )
-    d.save()
-
-
 def generic() -> None:
     d = Diagram("fig_generic_encdec", 1100, 420)
     d.box("Encoder-decoder with attention", 20, 10, 600, 30, "title")
@@ -205,95 +115,6 @@ def generic() -> None:
     d.save()
 
 
-def task3() -> None:
-    """RSTA-GRU, the proposed Task 3 model (residual spatial-transformer attentive GRU)."""
-    d = Diagram("fig_task3_arch", 1400, 720)
-    inp = d.box(
-        "Whole SVHN image, no box\nresized to 96x96\ntraining random crop 80x80\nwith random resized crop\ntest center crop 80x80\nRGB [B, 3, 80, 80]",
-        20,
-        40,
-        250,
-        130,
-        "in",
-    )
-    stn = d.box(
-        "Affine spatial transformer\nidentity start, no box labels\noutput [B, 3, 80, 80]",
-        320,
-        60,
-        240,
-        90,
-        "att",
-    )
-    d.edge(inp, stn)
-    cnn = d.box(
-        "ResNet-18 encoder\nstride-1 stem, no max-pool\nfour residual stages\nmap [B, 512, 10, 10]",
-        610,
-        45,
-        270,
-        120,
-        "main",
-    )
-    d.edge(stn, cnn)
-    tok = d.box(
-        "Flatten, add learned row and\ncolumn embeddings\ntokens [B, 100, 512]",
-        930,
-        60,
-        260,
-        90,
-        "enc",
-    )
-    d.edge(cnn, tok)
-    dec = d.box(
-        "Attentive GRU decoder, 2 layers, hidden 256\nstep k input = [embedding(previous token) 64, context]\nadditive attention over the 100 tokens, query = top hidden\ninitial state = tanh(Linear(mean token))",
-        610,
-        240,
-        440,
-        110,
-        "dec",
-    )
-    d.edge(tok, dec, "tokens")
-    ln = d.box(
-        "Length head\nLinear(512 to 5) on the mean token\nauxiliary loss, weight 0.2",
-        1100,
-        250,
-        270,
-        80,
-        "out",
-    )
-    d.edge(tok, ln, "mean token", dashed=True)
-    logits = d.box(
-        "Linear([h_k, context_k])\ncharacter logits [B, 6, 13]\n10 digits, SOS, EOS, PAD",
-        610,
-        400,
-        440,
-        70,
-        "out",
-    )
-    d.edge(dec, logits)
-    bs = d.box(
-        "Beam search\nwidth 3, 5 or 10 chosen on validation\ndigits only, at most 5, then EOS",
-        610,
-        510,
-        440,
-        80,
-        "dec",
-    )
-    d.edge(logits, bs)
-    pred = d.box("Predicted digit string, 1 to 5 digits", 610, 630, 440, 50, "out")
-    d.edge(bs, pred)
-    d.box(
-        "RSTA-GRU\n12,873,176 trainable parameters\n\nTraining\ncross-entropy with teacher forcing\nlabel smoothing 0.05 on characters and length\nrandom resized crop, area 0.70 to 1.00\nAdamW, learning rate 3e-4, batch 64\n16 epochs, step decay at epoch 10\ncheckpoint chosen by validation exact match",
-        20,
-        240,
-        520,
-        260,
-        "note",
-    )
-    d.save()
-
-
 if __name__ == "__main__":
-    task2()
     generic()
-    task3()
     print("wrote drawio files in", OUT)

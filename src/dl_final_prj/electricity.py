@@ -1,4 +1,4 @@
-"""UCI ElectricityLoadDiagrams20112014 for Tasks 1 and 2 (plan Sections 1.1, 2.1, 2.2 and 4.1).
+"""UCI ElectricityLoadDiagrams20112014 for Task 2.
 
 prepare() turns the raw 15-minute file into an hourly matrix once. ElectricityData then builds
 leakage-safe, target-only, seasonal-residual windows for the fixed target MT_235.
@@ -10,7 +10,7 @@ train rows only.
 
 Timestamp-aligned lags. The hourly grid is checked to be regular (one row per hour, no gaps, no
 duplicates), so row s-k is exactly the timestamp s-k hours. A lag lookup by row index is
-therefore the timestamp-aligned lookup y(s-k h) the plan asks for. The UCI file keeps a 24-row
+therefore the timestamp-aligned lookup y(s-k h). The UCI file keeps a 24-row
 day also on DST change days. Its 15-minute readings stamped 01:00 to 01:45 are anomalous on those
 days (near zero in March, two hours of load in October). With right-closed hourly means this
 anomaly lands in the hourly rows labelled 01:00 (one reading) and 02:00 (three readings). Both
@@ -203,10 +203,10 @@ class ElectricityData:
     INPUT_CHANNELS: standardized y(s), y(s-24), y(s-48), y(s-168) (target scaler) and the
     calendar of s. For each offset h (target hour tau = t+h) the TARGET_FEATURES are the calendar
     of tau and standardized b24 = y(tau-24), b48 = y(tau-48), b168 = y(tau-168). All of these are
-    observed at time t because h < 24. `offsets` is (2,) for Task 1 and (1, ..., 5) for Task 2.
+    observed at time t because h < 24. `offsets` is (1, ..., 5) for Task 2.
 
     target_only=False appends the other stable clients as extra standardized input channels.
-    That variant is a negative control only (plan Section 1.1), not a Phase 1/2 input.
+    That variant is a diagnostic only and is not used by the reported models.
     """
 
     def __init__(

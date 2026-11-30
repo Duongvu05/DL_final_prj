@@ -1,10 +1,10 @@
-"""Phase 0. Parse the raw UCI and SVHN files once, freeze splits, write the manifests.
+"""Parse the raw UCI and SVHN files once, freeze splits, write the manifests.
 
 Writes data/processed/{electricity_hourly.npz, electricity_audit.json, svhn/*} and
 results/manifests/{dataset_manifest.json, split_manifest.json, environment.json, checksums.txt}.
-The SVHN cache follows the cropped protocol of configs/phase1_task3.yaml (raw train, extra and
+The SVHN cache follows the cropped protocol of configs/task3_setting_a.yaml (raw train, extra and
 test folders under data/raw/svhn). With --with-whole it then builds the whole-image cache of
-configs/phase1_task3_whole.yaml from the same records (svhn.prepare_whole, no ground-truth box)
+configs/task3_setting_b.yaml from the same records (svhn.prepare_whole, no ground-truth box)
 and adds its counts to split_manifest.json as "task3_whole", with the crop-clipping rates of the
 diagnostic full_border_audit.json (svhn.whole_border_audit).
 """
@@ -46,8 +46,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--raw", default="data/raw")
     ap.add_argument("--processed", default="data/processed")
-    ap.add_argument("--config", default="configs/phase1.yaml")
-    ap.add_argument("--task3-config", default="configs/phase1_task3.yaml")
+    ap.add_argument("--config", default="configs/task2.yaml")
+    ap.add_argument("--task3-config", default="configs/task3_setting_a.yaml")
     ap.add_argument("--workers", type=int, default=None, help="digitStruct.mat parse processes")
     ap.add_argument("--skip", choices=("electricity", "svhn"), action="append", default=[])
     ap.add_argument(
@@ -111,7 +111,7 @@ def main() -> None:
         else:
             logger.warning("whole-image cache is stale (crop records changed), rerun --with-whole")
     npz = proc / "electricity_hourly.npz"
-    for t in (1, 2):
+    for t in (2,):
         tc = cfg[f"task{t}"]
         d = ElectricityData(npz, tc["lookback"], tuple(tc["offsets"]))
         rule = d.window_rule()

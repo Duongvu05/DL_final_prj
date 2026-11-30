@@ -856,7 +856,7 @@ def test_eval_only_rewrites_a_greedy_run_and_keeps_the_checkpoint(tmp_path):
     assert {f: sha(run / f) for f in keep} == keep
     # --eval-only refuses a config that changes the evaluation data
     metrics_sha = sha(run / "metrics.json")
-    base = yaml.safe_load((ROOT / "configs" / "phase1_task3.yaml").read_text())
+    base = yaml.safe_load((ROOT / "configs" / "task3_setting_a.yaml").read_text())
     for i, change in enumerate(({"crop": 48}, {"cache_suffix": "_full"}, {"max_len": 4})):
         path = tmp_path / f"changed{i}.yaml"
         path.write_text(yaml.safe_dump(base | change))
@@ -899,7 +899,7 @@ def test_cache_suffix_and_no_stress_split(tmp_path):
         for kind in ("images.npy", "labels.json"):
             shutil.copy(cache / f"{split}_{kind}", cache / f"{split}_full_{kind}")
     (cache / "test_whole_images.npy").unlink()  # must not be read
-    cfg = yaml.safe_load((ROOT / "configs" / "phase1_task3.yaml").read_text())
+    cfg = yaml.safe_load((ROOT / "configs" / "task3_setting_a.yaml").read_text())
     cfg |= {"cache_suffix": "_full", "stress_split": None}
     cfg["models"] = {"crnn_ctc_whole": cfg["models"]["crnn_ctc"]}
     path = tmp_path / "cfg.yaml"

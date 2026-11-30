@@ -1,4 +1,6 @@
-"""Task 1/2 non-neural baselines. Deterministic, but written once per seed as the plan requires.
+"""Task 2 non-neural baselines. Deterministic, written once per seed like the neural runs.
+
+Usage  python scripts/run_baselines.py [--config configs/task2.yaml]
 
 Runs persistence, timestamp-aligned daily/weekly seasonal naive, the corrected sparse ridge
 and the full-window target-only ridge on the same origins as the neural models.
@@ -14,7 +16,7 @@ from loguru import logger
 from dl_final_prj.baselines import naive_predictions, ridge_predictions
 from dl_final_prj.electricity import ElectricityData
 from dl_final_prj.engine import write_json
-from dl_final_prj.metrics import horizon_report, regression_report
+from dl_final_prj.metrics import horizon_report
 
 DESCRIPTIONS = {
     "persistence": "y_hat(t+h) = y(t)",
@@ -29,8 +31,7 @@ DESCRIPTIONS = {
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--task", type=int, choices=(1, 2), required=True)
-    ap.add_argument("--config", default="configs/phase1.yaml")
+    ap.add_argument("--config", default="configs/task2.yaml")
     ap.add_argument("--npz", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--smoke", action="store_true", help="written under smoke/")
@@ -38,9 +39,9 @@ def main() -> None:
     a = ap.parse_args()
 
     cfg = yaml.safe_load(Path(a.config).read_text())
-    tcfg = cfg[f"task{a.task}"]
-    root = Path(a.out or cfg["results_root"]) / ("smoke" if a.smoke else "phase1")
-    run_root = root / "runs" / f"task{a.task}"
+    tcfg = cfg["task2"]
+    base = Path(a.out or cfg["results_root"])
+    run_root = (base / "smoke" if a.smoke else base) / "runs" / "task2"
     todo = [
         (name, seed)
         for name in DESCRIPTIONS
@@ -53,7 +54,6 @@ def main() -> None:
     data = ElectricityData(
         Path(a.npz or cfg["electricity_npz"]), tcfg["lookback"], tuple(tcfg["offsets"])
     )
-    report = horizon_report if a.task == 2 else regression_report
 
     preds = {s: naive_predictions(data, s) for s in ("val", "test")}
     info: dict[str, dict] = {}
@@ -68,7 +68,7 @@ def main() -> None:
         metrics = {}
         for s in ("val", "test"):
             y = data.true_targets(s)
-            metrics[s] = report(y, preds[s][name])
+            metrics[s] = horizon_report(y, preds[s][name])
             o = data.origins[s]
             np.savez_compressed(
                 run_dir / f"pred_{s}.npz",
@@ -79,7 +79,7 @@ def main() -> None:
                 base_b24=data.base_b24(o),
             )
         spec = {
-            "task": a.task,
+            "task": 2,
             "model": name,
             "seed": seed,
             "title": tcfg["title"],
@@ -96,8 +96,7 @@ def main() -> None:
         write_json(spec, run_dir / "spec.json")
         write_json(metrics, run_dir / "metrics.json")
         if seed == cfg["seeds"][-1]:
-            t = metrics["test"] if a.task == 1 else metrics["test"]["pooled"]
-            logger.info(f"task{a.task} {name} test {t}")
+            logger.info(f"task2 {name} test {metrics['test']['pooled']}")
 
 
 if __name__ == "__main__":

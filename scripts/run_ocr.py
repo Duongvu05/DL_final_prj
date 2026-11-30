@@ -1,49 +1,32 @@
 """Train (or resume) one Task 3 recognizer on cached SVHN for one seed, then evaluate it.
 
-Settings. configs/phase1_task3.yaml and phase2_task3.yaml use the oracle GT-box crop cache.
-configs/phase1_task3_whole.yaml sets `cache_suffix: "_full"` (whole images, no ground-truth
-box at train, validation or test) and `stress_split: null`. `stress_split` (default
-"test_whole") names an extra cached split evaluated with the same checkpoint (the
-whole-image letterbox stress test of the crop setting). It is read without the suffix.
+Usage  python scripts/run_ocr.py --config configs/task3_setting_b.yaml --model crnn_ctc_whole --seed 0
 
-Checkpoint selection (training time) is early stopping on validation exact match with
-greedy decoding. It is kept because re-selecting would need retraining.
+Settings. configs/task3_setting_a.yaml uses the oracle crop cache (union of the digit boxes).
+configs/task3_setting_b.yaml and configs/task3_rsta_gru.yaml set `cache_suffix` to read whole
+images with no ground-truth box at train, validation or test, and `stress_split: null`.
+`stress_split` (default "test_whole") names an extra cached split evaluated with the same
+checkpoint (the whole-image letterbox stress test of the crop setting).
 
-Reported decoding is never greedy (ocr_models.PRIMARY_DECODING): beam search for the GRU
-decoders, CTC prefix beam search for CRNN-CTC, exact MAP for the multi-head CNN. The width W
-is chosen on the validation split from BEAM_WIDTHS by exact match (ties to the smaller W)
-and then used for test and the stress split. metrics.json keys: val, test (primary),
-val_greedy, test_greedy (diagnostic), test_length_constrained (GRU decoders, diagnostic),
-<stress>, <stress>_greedy and "decoding" (primary, width, val_by_width).
+Checkpoint selection is early stopping on validation exact match with greedy decoding.
 
---eval-only reloads ckpt.pt's best_state of a finished run (no training, ckpt.pt and
-fingerprint.json untouched), backs metrics.json up once as metrics_v1_greedy.json when it
-predates this decoding, and rewrites metrics.json, the pred_*.json files, attention_test.npz
-and spec.json's decoding entries.
+Reported decoding is never greedy (ocr_models.PRIMARY_DECODING). It is beam search for the GRU
+decoders, CTC prefix beam search for CRNN-CTC and exact MAP for the multi-head CNN. The beam
+width W is chosen on the validation split by exact match (ties to the smaller W) and then used
+for test. metrics.json keys are val, test (primary), val_greedy, test_greedy (diagnostic),
+test_length_constrained (GRU decoders, diagnostic), <stress>, <stress>_greedy and "decoding".
 
-Phase 2 (configs/phase2_task3.yaml for Setting A and phase2_task3_whole.yaml for Setting B,
-`phase: phase2`) adds the token-mixer kinds of ocr_mamba. Their runs go to results/phase2/...
-and Mamba runs also save the mean dt per visual token on the test set (mamba_dt_test.npz).
+--eval-only reloads ckpt.pt's best_state of a finished run (no training) and rewrites
+metrics.json, the pred_*.json files, attention_test.npz and spec.json's decoding entries.
 
-`compile: true` (config key, default false, Phase 2 token-mixer models only) compiles the
-token mixer in place with nn.Module.compile for training and evaluation, on CUDA only. It is
-a no-op on CPU (logged). The in-place compile keeps the state_dict keys of the eager model
-(no `_orig_mod.` prefix), so ckpt.pt, resume and --eval-only work across eager and compiled
-runs. The requested and active values are recorded in spec.json ("compile") and the
-requested value in fingerprint.json. Dynamo does not trace nn.GRU, so in the BiGRU control
-the GRU calls run eager (spec.json "compile.eager_in_mixer"). Train time is therefore
-compile dependent and is not a method comparison.
+`reverse_target: true` (config key, GRU decoders only) trains a right-to-left decoder on the
+reversed digit strings (configs/task3_setting_*_r2l.yaml). Its decoded strings are reversed
+back, so validation, metrics and pred files read left-to-right. It is the backward model of
+the DRAM-style rescoring in scripts/rescore_task3.py.
 
-`reverse_target: true` (config key, default false, GRU decoders only) trains a right-to-left
-decoder on the reversed digit strings (configs/phase1_task3_r2l.yaml and
-phase1_task3_whole_r2l.yaml). Its decoded strings are reversed back, so validation, metrics
-and pred files read left-to-right. spec.json gets a "reverse_target" entry. It is the
-backward model of the DRAM-style rescoring in scripts/rescore_task3.py.
-
---nbest (GRU decoders, opt-in) also writes nbest_val.json.gz and nbest_test.json.gz: the
-finished hypotheses of the primary beam per image (width = the validation-selected width,
-or --nbest-width) with their summed and length-normalised log-probabilities and the
-length-head log-probabilities. Nothing else in the run changes.
+--nbest (GRU decoders) also writes nbest_val.json.gz and nbest_test.json.gz, the finished
+hypotheses of the primary beam per image with their log-probabilities and the length-head
+log-probabilities. scripts/rescore_task3.py reads them.
 """
 
 import argparse
@@ -69,13 +52,6 @@ from dl_final_prj.engine import (
     write_json,
 )
 from dl_final_prj.metrics import sequence_report
-from dl_final_prj.ocr_mamba import (
-    P0_PARAMS,
-    P0_PARTS,
-    PARAM_TOL,
-    MixerAttentionGRURecognizer,
-    rel_param_diff,
-)
 from dl_final_prj.ocr_models import (
     DECODING_TEXT,
     PRIMARY_DECODING,
@@ -87,17 +63,11 @@ from dl_final_prj.ocr_models import (
     search_widths,
     select_width,
 )
-from dl_final_prj.svhn import DIGIT0, EOS, PAD, SOS, VOCAB, OcrBatch, SvhnSplit, encode
+from dl_final_prj.svhn import DIGIT0, EOS, PAD, SOS, VOCAB, SvhnSplit
 from dl_final_prj.ts_models import count_params
 
-MIXER_KINDS = (  # Phase 2 and Phase B, ocr_mamba
-    "mamba_attention",
-    "gru_mixer_attention",
-    "ss2d_attention",
-    "zigzag_attention",
-)
-GRU_DECODER_KINDS = ("attention", "pooled", *MIXER_KINDS)
-ATTENTION_KINDS = ("attention", *MIXER_KINDS)
+GRU_DECODER_KINDS = ("attention", "pooled")
+ATTENTION_KINDS = ("attention",)
 SMOKE_SIZES = {"train": 2000, "val": 500, "test": 500}
 SMOKE_STRESS = 500
 TRAINING_SELECTION = (
@@ -108,23 +78,6 @@ WIDTH_SELECTION = (
     "validation exact match, ties to the smaller width, chosen before any test evaluation "
     "and reused for test and the stress split"
 )
-COMPILE_TARGET = (
-    "encoder.mixer (the token mixer), torch.compile in place via nn.Module.compile, the same "
-    "for every token-mixer model. The CNN, the projection and the GRU decoder stay eager"
-)
-# Dynamo does not trace recurrent modules. In a mixer that holds one (the t3_m1 BiGRU) each
-# RNN call is a graph break and runs as eager cuDNN, so only RMSNorm and the fusion Linear
-# are compiled there. allow_rnn stays off. Accuracy comparisons are not affected, but train
-# time is compile dependent and is not a method comparison.
-EAGER_RNN = (torch.nn.RNN, torch.nn.GRU, torch.nn.LSTM)
-COMPILE_TIMING_NOTE = (
-    "train time depends on what torch.compile can trace (see eager_in_mixer), so it is not a "
-    "method comparison between token mixers"
-)
-
-
-def compile_requested(cfg: dict) -> bool:
-    return bool(cfg.get("compile", False))
 
 
 def reverse_target(cfg: dict) -> bool:
@@ -137,48 +90,6 @@ REVERSE_TEXT = (
     "decoded strings reversed back, so predictions and metrics read left-to-right. The "
     "attention steps of attention_test.npz run right-to-left"
 )
-
-
-def compile_mixer(model: MixerAttentionGRURecognizer, backend: str = "inductor") -> None:
-    """torch.compile the token mixer in place. Unlike `torch.compile(module)` this does not
-    wrap the module, so the state_dict keys stay those of the eager model. `backend` is
-    inductor in runs. The tests use aot_eager to trace and run the mixer on CPU."""
-    model.encoder.mixer.compile(backend=backend)
-
-
-def eager_in_mixer(model) -> list[str]:
-    """Recurrent module types in the token mixer that Dynamo leaves eager (graph breaks)."""
-    if not isinstance(model, MixerAttentionGRURecognizer):
-        return []
-    found = {type(m).__name__ for m in model.encoder.mixer.modules() if isinstance(m, EAGER_RNN)}
-    return sorted(found)
-
-
-def strip_compile_prefix(state: dict) -> dict:
-    """state_dict without `_orig_mod.` segments (left by a torch.compile(module) wrapper)."""
-    return {k.replace("_orig_mod.", ""): v for k, v in state.items()}
-
-
-def apply_compile(model, cfg: dict, device: str) -> dict:
-    """Applies the config's `compile` key. Active only on CUDA (no-op on CPU, logged).
-    Returns the spec.json record."""
-    requested = compile_requested(cfg)
-    if requested and not isinstance(model, MixerAttentionGRURecognizer):
-        raise SystemExit("compile: true applies to the Phase 2 token-mixer models only")
-    active = requested and device == "cuda"
-    if active:
-        assert isinstance(model, MixerAttentionGRURecognizer)
-        compile_mixer(model)
-        logger.info("compile: torch.compile on the token mixer (in place)")
-    elif requested:
-        logger.info(f"compile: requested but not active on {device} (CUDA only), eager run")
-    return {
-        "requested": requested,
-        "active": active,
-        "target": COMPILE_TARGET,
-        "eager_in_mixer": eager_in_mixer(model),
-        "timing_note": COMPILE_TIMING_NOTE,
-    }
 
 
 @torch.no_grad()
@@ -212,7 +123,7 @@ def evaluate(
     before data["test"] is touched. Returns (metrics, predictions by metrics key, attention
     arrays for attention_test.npz or None).
 
-    setting_width forces the plan's setting-level width (argmax of the mean validation exact
+    setting_width forces the setting-level width (argmax of the mean validation exact
     match over seeds 0-2, computed from the runs' own val_by_width tables) instead of this
     run's own validation choice. It must be one of the candidate widths.
     """
@@ -354,127 +265,6 @@ def stress_split(cfg: dict) -> str | None:
     return cfg.get("stress_split", "test_whole")
 
 
-@torch.no_grad()
-def mamba_diagnostics(model, split: SvhnSplit, bs: int, amp: bool) -> dict | None:
-    """Mean dt per visual token (N, n_dirs, n_layers, 49) for a Mamba token mixer, else None."""
-    if not isinstance(model, MixerAttentionGRURecognizer):
-        return None
-    model.eval()
-    dts, diag = [], {}
-    for b in split.iterate(bs):
-        # eager even when the mixer is compiled: the diagnostics path returns python objects
-        with (
-            torch.compiler.set_stance("force_eager"),
-            torch.autocast("cuda", dtype=torch.bfloat16, enabled=amp),
-        ):
-            diag = model.mixer_diagnostics(b.images)
-        if "dt_mean" not in diag:
-            return None
-        dts.append(diag["dt_mean"].float().cpu().numpy())
-    return {
-        "dt_mean": np.concatenate(dts),
-        "directions": np.array(diag["directions"]),
-        "static": np.array(diag["static"]),
-        "notes": np.array(diag["notes"]),
-    }
-
-
-def mixer_architecture(model: MixerAttentionGRURecognizer, crop: int) -> dict:
-    """Extra spec.json architecture keys of a Phase 2 token-mixer recognizer."""
-    enc = model.encoder
-    return {
-        "encoder_grid": [enc.cnn.out_channels, *enc.grid],
-        "token_projection": f"Linear({enc.cnn.out_channels}, {enc.dim}) per visual token "
-        "(raster order)",
-        "position_embeddings": f"learned row/col ({enc.grid[0]}, {enc.grid[1]}), {enc.dim}-d, "
-        "added after the projection"
-        if enc.row is not None
-        else None,
-        "token_mixer": enc.describe_mixer(),
-        "token_mixer_precision": "fp32 (autocast off), CNN under autocast",
-        "decoder_token_dim": enc.dim,
-        "n_params_breakdown": model.param_breakdown(),
-        "input_crop": crop,
-    }
-
-
-def param_match(model: MixerAttentionGRURecognizer) -> dict:
-    """spec.json record of the plan 2.3 budget (see configs/phase2_task3.yaml)."""
-    n = count_params(model)
-    return {
-        "matched_control": "t3_m1 (and t3_m2..t3_m4), all within 5% of t3_m0",
-        "tolerance": PARAM_TOL,
-        "t3_p0_cnn_attention_gru_params": P0_PARAMS,
-        "t3_p0_parts": P0_PARTS,
-        "rel_diff_vs_t3_p0": rel_param_diff(n, P0_PARAMS),
-        "note": "plan 2.3 fixes T3-M0 (d_model 128, two per-layer-fused bidirectional Mamba-1 "
-        "layers, d_state 16, d_conv 4, expand 2, 2-D positions) within 5% of T3-P0, and "
-        "T3-M1..M4 within 5% of T3-M0. M0 matches P0 in total only. P0 reads 512-d tokens, "
-        "so about 0.6M parameters of its positions and decoder sit in the M0 projection and "
-        "mixer (compare t3_p0_parts with n_params_breakdown)",
-    }
-
-
-def bench(model, a, cfg: dict, device: str, amp: bool) -> None:
-    """Times `a.bench` training steps (AdamW, clip, bf16 autocast on CUDA) on random images
-    and labels at the config batch size. Logs ms/step, peak CUDA memory and the projected
-    train time per epoch and per run (validation and evaluation excluded). Writes nothing."""
-    bs, max_len, fcfg = cfg["batch_size"], cfg["max_len"], FitConfig(**cfg["fit"])
-    if a.compile:  # the same in-place compile as `compile: true` in a run
-        if not isinstance(model, MixerAttentionGRURecognizer):
-            raise SystemExit("--compile applies to the Phase 2 token-mixer models only")
-        compile_mixer(model)
-    g = torch.Generator().manual_seed(0)
-    lengths = torch.randint(1, max_len + 1, (bs,), generator=g)
-    labels = [
-        "".join(str(int(d)) for d in torch.randint(0, 10, (int(n),), generator=g)) for n in lengths
-    ]
-    tokens = torch.tensor([encode(s, max_len) for s in labels], device=device)
-    images = torch.randn(bs, 3, cfg["crop"], cfg["crop"], generator=g).to(device)
-    batch = OcrBatch(images, tokens, (lengths - 1).to(device), torch.arange(bs, device=device))
-    opt = torch.optim.AdamW(model.parameters(), lr=fcfg.lr, weight_decay=fcfg.weight_decay)
-    model.train()
-
-    def step() -> None:
-        opt.zero_grad(set_to_none=True)
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
-            loss = model.loss(batch)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), fcfg.clip)
-        opt.step()
-
-    def sync() -> None:
-        if device == "cuda":
-            torch.cuda.synchronize()
-
-    for _ in range(a.bench_warmup):
-        step()
-    sync()
-    if device == "cuda":
-        torch.cuda.reset_peak_memory_stats()
-    t0 = time.perf_counter()
-    for _ in range(a.bench):
-        step()
-    sync()
-    sec = (time.perf_counter() - t0) / a.bench
-    labels_path = Path(a.cache or cfg["svhn_dir"]) / "train_labels.json"
-    n_train = len(json.loads(labels_path.read_text())) if labels_path.exists() else None
-    epoch_s = math.ceil(n_train / bs) * sec if n_train else None
-    out = {
-        "model": a.model,
-        "scan": (cfg["models"][a.model].get("args") or {}).get("mamba", {}).get("scan"),
-        "compile": a.compile,
-        "device": torch.cuda.get_device_name(0) if device == "cuda" else "cpu",
-        "batch_size": bs,
-        "ms_per_step": 1000 * sec,
-        "peak_cuda_mem_gb": torch.cuda.max_memory_allocated() / 2**30 if device == "cuda" else None,
-        "n_train": n_train,
-        "train_min_per_epoch": epoch_s / 60 if epoch_s else None,
-        "train_h_per_run": epoch_s * fcfg.epochs / 3600 if epoch_s else None,
-    }
-    logger.info(f"bench {json.dumps(out)}")
-
-
 # --- n-best lists (secondary decodings, see ocr_models and scripts/rescore_task3.py) ------
 
 NBEST_FORMAT = 1
@@ -571,10 +361,9 @@ def write_nbest_files(model, data, metrics: dict, run_dir: Path, cfg: dict, a, a
 
 
 def build_spec(
-    a, cfg: dict, mcfg: dict, model, data, history, metrics, diag, fcfg, device, t0, run_dir, cache
+    a, cfg: dict, mcfg: dict, model, data, history, metrics, fcfg, device, t0, run_dir, cache
 ) -> dict:
     kind, max_len, crop = mcfg["kind"], cfg["max_len"], cfg["crop"]
-    phase = cfg.get("phase", "phase1")
     best_epoch = int(np.argmin([h["val"] for h in history])) + 1
     audit_path = cache / "svhn_audit.json"
     audit = json.loads(audit_path.read_text()) if audit_path.exists() else {}
@@ -588,18 +377,13 @@ def build_spec(
         "digits": f"token = {DIGIT0} + digit",
         "size": VOCAB,
     }
-    vocab = (
-        {
-            "attention": gru_vocab,
-            "pooled": gru_vocab,
-            "multihead": {"length_classes": f"1..{max_len}", "digit_classes": "0..9 per head"},
-            "ctc": {"blank": 0, "digits": "class = 1 + digit", "size": 11},
-        }[kind]
-        if kind not in MIXER_KINDS
-        else gru_vocab
-    )
+    vocab = {
+        "attention": gru_vocab,
+        "pooled": gru_vocab,
+        "multihead": {"length_classes": f"1..{max_len}", "digit_classes": "0..9 per head"},
+        "ctc": {"blank": 0, "digits": "class = 1 + digit", "size": 11},
+    }[kind]
     grid = [512, 7, 14] if kind == "ctc" else [512, 7, 7]
-    d_tok = model.encoder.dim if isinstance(model, MixerAttentionGRURecognizer) else 512
     suffix = cfg.get("cache_suffix") or ""
     stress = stress_split(cfg)
     size = cfg["size"]
@@ -661,17 +445,13 @@ def build_spec(
             "multihead": f"Linear({fc_dim}, {max_len}) on the FC trunk, lengths 1..{max_len}, "
             "CE weight 1, decides how many digit heads are read",
             "ctc": None,
-        }.get(
-            kind,
-            f"Linear({d_tok}, {max_len}) on the mean mixed token, lengths 1..{max_len}, "
-            f"CE weight {w_len}, used by length-constrained decoding",
-        ),
+        }[kind],
         "loss": {
             "attention": f"token CE (PAD ignored) + {cfg['length_loss_weight']} * length CE",
             "pooled": f"token CE (PAD ignored) + {cfg['length_loss_weight']} * length CE",
             "multihead": "length CE + sum of digit CE over the true positions",
             "ctc": "CTC (fp32)",
-        }.get(kind, f"token CE (PAD ignored) + {cfg['length_loss_weight']} * length CE"),
+        }[kind],
         "teacher_forcing": "full" if kind in GRU_DECODER_KINDS else None,
         **decoding_spec(metrics),
         "optimizer": "AdamW",
@@ -694,20 +474,6 @@ def build_spec(
         else None,
         "smoke": a.smoke,
     }
-    if isinstance(model, MixerAttentionGRURecognizer):
-        spec["architecture"] |= mixer_architecture(model, crop)
-        spec["phase"] = phase
-        spec["param_match"] = param_match(model)
-        spec["mamba_diagnostics"] = (
-            {
-                "file": "mamba_dt_test.npz",
-                "dt_mean": "test set, (N, n_directions, n_layers, 49) mean dt over channels per "
-                "visual token, raster order, reverse direction mapped back to original order",
-                "notes": str(diag["notes"]),
-            }
-            if diag is not None
-            else None
-        )
     return spec
 
 
@@ -780,10 +546,9 @@ def eval_only(a, cfg: dict, mcfg: dict, run_dir: Path, cache: Path) -> None:
     kind = mcfg["kind"]
     extra = {"length_loss_weight": cfg["length_loss_weight"]} if kind in GRU_DECODER_KINDS else {}
     model = build(kind, mcfg.get("args"), cfg["max_len"], reverse_target(cfg), **extra)
-    model.load_state_dict(strip_compile_prefix(ck["best_state"]))
+    model.load_state_dict(ck["best_state"])
     model = model.to(device).eval()
     del ck
-    compile_info = apply_compile(model, cfg, device)
     amp = FitConfig(**cfg["fit"]).amp == "bf16" and device == "cuda"
     data = load_data(cfg, cache, device, a.smoke, train=False)
     stress = stress_split(cfg)
@@ -819,8 +584,6 @@ def eval_only(a, cfg: dict, mcfg: dict, run_dir: Path, cache: Path) -> None:
         "data": {s: file_identity(cache / f"{s}{suffix}_images.npy") for s in ("val", "test")},
         "note": "re-evaluated from ckpt.pt best_state, no training",
     }
-    if isinstance(model, MixerAttentionGRURecognizer):
-        spec["eval_only"]["compile"] = compile_info
     write_json(spec, run_dir / "spec.json")
     log_result(run_dir, metrics, stress)
 
@@ -829,7 +592,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", required=True)
     ap.add_argument("--seed", type=int, required=True)
-    ap.add_argument("--config", default="configs/phase1_task3.yaml")
+    ap.add_argument("--config", default="configs/task3_setting_a.yaml")
     ap.add_argument("--cache", default=None, help="override the SVHN cache directory")
     ap.add_argument("--out", default=None, help="override results_root")
     ap.add_argument("--smoke", action="store_true", help="2 epochs on 2,000/500/500 images")
@@ -842,12 +605,6 @@ def main() -> None:
         default=None,
         help="with --eval-only: force the setting-level decoding width chosen on validation",
     )
-    bench_help = "time N training steps on random data and exit, no run directory (Phase 2)"
-    ap.add_argument("--bench", type=int, default=0, metavar="N", help=bench_help)
-    ap.add_argument("--bench-warmup", type=int, default=5)
-    ap.add_argument("--scan", choices=["parallel", "loop"], help="--bench only: Mamba scan")
-    compile_help = "--bench only: torch.compile the mixer (runs use the config key `compile`)"
-    ap.add_argument("--compile", action="store_true", help=compile_help)
     nbest_help = "GRU decoders: also write nbest_{val,test}.json.gz (secondary decodings)"
     ap.add_argument("--nbest", action="store_true", help=nbest_help)
     width_help = "--nbest list width (default: the validation-selected primary width)"
@@ -856,25 +613,9 @@ def main() -> None:
 
     cfg = yaml.safe_load(Path(a.config).read_text())
     mcfg = cfg["models"][a.model]
-    # per-model data/training overrides (Task 3 improvement study), e.g. rrc_scale
+    # per-model data or training overrides, e.g. rrc_scale
     cfg = {**cfg, **(mcfg.get("data") or {})}
     kind = mcfg["kind"]
-    if a.bench:
-        if a.scan:
-            args = mcfg.setdefault("args", {})
-            args["mamba"] = dict(args.get("mamba") or {}) | {"scan": a.scan}
-        device = pick_device()
-        set_seed(a.seed)
-        extra = (
-            {"length_loss_weight": cfg["length_loss_weight"]} if kind in GRU_DECODER_KINDS else {}
-        )
-        model = build(kind, mcfg.get("args"), cfg["max_len"], reverse_target(cfg), **extra)
-        model = model.to(device)
-        fcfg = FitConfig(**cfg["fit"])
-        bench(model, a, cfg, device, fcfg.amp == "bf16" and device == "cuda")
-        return
-    if a.scan or a.compile:
-        ap.error("--scan and --compile only apply to --bench (set mamba.scan in the config)")
     if a.eval_only and a.force:
         ap.error("--eval-only never retrains, do not combine it with --force")
     if a.width is not None and not a.eval_only:
@@ -885,8 +626,8 @@ def main() -> None:
         ap.error("--nbest-width needs --nbest and a width >= 1")
     if reverse_target(cfg) and kind not in GRU_DECODER_KINDS:
         raise SystemExit("reverse_target: true applies to the GRU decoders only")
-    phase = cfg.get("phase", "phase1")
-    root = Path(a.out or cfg["results_root"]) / ("smoke" if a.smoke else phase)
+    base = Path(a.out or cfg["results_root"])
+    root = base / "smoke" if a.smoke else base
     run_dir = root / "runs" / "task3" / a.model / f"seed{a.seed}"
     cache = Path(a.cache or cfg["svhn_dir"])
     if a.eval_only:
@@ -903,15 +644,7 @@ def main() -> None:
         "smoke": a.smoke,
         "data": file_identity(cache / f"train{suffix}_images.npy"),
     }
-    if kind in MIXER_KINDS:  # Phase 1 fingerprints stay as they were
-        fingerprint["compile"] = compile_requested(cfg)
-    elif compile_requested(cfg):
-        raise SystemExit("compile: true applies to the Phase 2 token-mixer models only")
     prepare_run_dir(run_dir, fingerprint, a.force)
-    cuda_scan = ((mcfg.get("args") or {}).get("mamba") or {}).get("scan") == "cuda"
-    if cuda_scan:  # never fall back silently to the PyTorch scan
-        import causal_conv1d  # noqa: F401  # pyright: ignore[reportMissingImports]
-        import selective_scan_cuda  # noqa: F401  # pyright: ignore[reportMissingImports]
     device = pick_device()
     data = load_data(cfg, cache, device, a.smoke)
     stress = stress_split(cfg)
@@ -920,7 +653,6 @@ def main() -> None:
     extra = {"length_loss_weight": cfg["length_loss_weight"]} if kind in GRU_DECODER_KINDS else {}
     model = build(kind, mcfg.get("args"), cfg["max_len"], reverse_target(cfg), **extra)
     model = model.to(device)
-    compile_info = apply_compile(model, cfg, device)
     fcfg = FitConfig(**cfg["fit"])
     amp = fcfg.amp == "bf16" and device == "cuda"
     if not amp:
@@ -946,20 +678,7 @@ def main() -> None:
     metrics, preds, attention = evaluate(
         model, data, stress, ebs, amp, keep_attention=kind in ATTENTION_KINDS
     )
-    diag = mamba_diagnostics(model, data["test"], ebs, amp)
-    if diag is not None:
-        np.savez_compressed(run_dir / "mamba_dt_test.npz", **diag)
-    spec = build_spec(
-        a, cfg, mcfg, model, data, history, metrics, diag, fcfg, device, t0, run_dir, cache
-    )
-    if isinstance(model, MixerAttentionGRURecognizer):
-        spec["compile"] = compile_info
-    if cuda_scan:
-        from dl_final_prj.mamba import SCAN_CALLS
-
-        spec["mamba_scan_calls"] = dict(SCAN_CALLS)
-        if SCAN_CALLS["cuda"] == 0 or SCAN_CALLS["parallel"] or SCAN_CALLS["loop"]:
-            raise SystemExit(f"scan backend audit failed {SCAN_CALLS}")
+    spec = build_spec(a, cfg, mcfg, model, data, history, metrics, fcfg, device, t0, run_dir, cache)
     if reverse_target(cfg):  # only right-to-left runs get the key
         spec["reverse_target"] = {"enabled": True, "description": REVERSE_TEXT}
     if a.nbest:

@@ -1,13 +1,16 @@
-"""High resolution SVHN attention examples for the report (Task 3).
+"""High resolution SVHN attention examples for the report (Task 3, fig_task3_examples).
 
-Usage  python scripts/make_examples_figure.py DIR OUT.png
-DIR holds imgs.npz (keys crop, whole, rows in the order of IDX) and for each setting
-<tag>.pred.json and <tag>.att.npz of one run (tags i2_rrc and i2_rrc_whole).
-Each photo is upsampled with Lanczos and each attention map with bicubic interpolation, so the
-figure stays sharp when it is printed at text width."""
+Usage  python scripts/make_examples_figure.py [--results results] [--svhn-dir data/processed/svhn]
+           [--out docs/figures/fig_task3_examples.png]
 
+Reads the test predictions and attention maps of the Attentive VGG-GRU trained with random
+resized crop (runs cnn_attention_gru_rrc and cnn_attention_gru_rrc_whole, the run with the
+best validation exact match of each) and the test images of the SVHN caches. Each photo is
+upsampled with Lanczos and each attention map with bicubic interpolation, so the figure stays
+sharp when it is printed at text width."""
+
+import argparse
 import json
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -15,12 +18,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from PIL import Image
 
 IDX = [1, 6, 20]  # two correct sequences and one error, the same images in both settings
-SETTINGS = [
-    ("i2_rrc", "crop", "(a)"),
-    ("i2_rrc_whole", "whole", "(b)"),
+SETTINGS = [  # run, cache suffix of the test images, panel label
+    ("cnn_attention_gru_rrc", "", "(a)"),
+    ("cnn_attention_gru_rrc_whole", "_full", "(b)"),
 ]
 UP = 8  # integer upsampling factor of the 54x54 center crop
 
@@ -32,8 +36,14 @@ def sharp(img: np.ndarray) -> np.ndarray:
     return np.asarray(im)
 
 
-def main(d: Path, out: Path) -> None:
-    imgs = np.load(d / "imgs.npz")
+def best_run(results: Path, model: str) -> Path:
+    """Run directory with the highest validation exact match."""
+    by = pd.read_csv(results / "metrics/task3_by_run.csv")
+    v = by[(by.model == model) & (by.split == "val")]
+    return results / "runs/task3" / model / f"seed{int(v.set_index('seed').exact_match.idxmax())}"
+
+
+def main(results: Path, svhn_dir: Path, out: Path) -> None:
     fig = plt.figure(figsize=(10.5, 2.15 * 6 + 1.0))
     ratios = [0.28, 1, 1, 1, 0.28, 1, 1, 1]  # a thin header row above each setting
     gs = fig.add_gridspec(
@@ -47,13 +57,15 @@ def main(d: Path, out: Path) -> None:
         top=0.99,
         bottom=0.01,
     )
-    for s, (tag, key, title) in enumerate(SETTINGS):
-        preds = json.loads((d / f"{tag}.pred.json").read_text())
-        att = np.load(d / f"{tag}.att.npz")["attention"].astype(np.float32)
+    for s, (model, suffix, title) in enumerate(SETTINGS):
+        run = best_run(results, model)
+        preds = json.loads((run / "pred_test.json").read_text())
+        att = np.load(run / "attention_test.npz")["attention"].astype(np.float32)
+        imgs = np.load(svhn_dir / f"test{suffix}_images.npy", mmap_mode="r")
         g = round(att.shape[-1] ** 0.5)
         for r, i in enumerate(IDX):
             row = s * 4 + 1 + r
-            img = sharp(imgs[key][r][5:59, 5:59])
+            img = sharp(np.asarray(imgs[i])[5:59, 5:59])  # the center 54x54 evaluation crop
             ok = preds[i]["target"] == preds[i]["pred"]
             axes = [fig.add_subplot(gs[row, c]) for c in range(5)]
             axes[0].imshow(img)
@@ -92,4 +104,9 @@ def main(d: Path, out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--results", default="results")
+    ap.add_argument("--svhn-dir", default="data/processed/svhn")
+    ap.add_argument("--out", default="docs/figures/fig_task3_examples.png")
+    a = ap.parse_args()
+    main(Path(a.results), Path(a.svhn_dir), Path(a.out))
