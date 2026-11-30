@@ -28,21 +28,21 @@ FIG = {  # id -> (file, width in cm)
     "fig_generic_encdec": ("fig_generic_encdec.png", 14.5),
     "fig_timeline": ("fig_timeline.png", 14.5),
     "fig_dataset_overview": ("fig_dataset_overview.png", 15.0),
-    "fig_task1_arch": ("fig_task1_arch.png", 15.0),
-    "fig_task2_arch": ("fig_task2_arch.png", 15.2),
+    "fig_task1_arch": ("fig_task1_arch.png", 16.0),
+    "fig_task2_arch": ("fig_task2_arch.png", 16.0),
     "fig_task2_horizon": ("fig_task2_horizon.png", 15.2),
     "fig_task2_forecast": ("fig_task2_forecast.png", 15.2),
     "fig_task2_attn": ("fig_task2_attn.png", 13.0),
     "fig_task2_cond": ("fig_task2_cond.png", 15.2),
     "fig_task2_days": ("fig_task2_days.png", 14.0),
-    "fig_task3_examples": ("fig_task3_examples.png", 15.2),
-    "fig_task3_arch": ("fig_task3_arch.png", 15.2),
+    "fig_task3_examples": ("fig_task3_examples.png", 13.5),
+    "fig_task3_arch": ("fig_task3_arch.png", 16.0),
     "fig_task3_length": ("fig_task3_length.png", 14.0),
     "fig_task3_forest": ("fig_task3_forest.png", 14.0),
     "fig_task3_valtest": ("fig_task3_valtest.png", 15.2),
     "fig_task3_decoding": ("fig_task3_decoding.png", 15.0),
 }
-LANDSCAPE_FIGS = {"fig_task1_arch", "fig_task2_arch", "fig_task3_arch", "fig_generic_encdec"}
+LANDSCAPE_FIGS: set[str] = set()  # no landscape sections, they left half-empty pages
 LABELS = {
     "Title": "Title:",
     "Research objectives": "Research objectives:",
@@ -145,16 +145,18 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
     t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
-    size = 9 if n <= 6 else (8 if n <= 9 else 7)
+    size = 9 if n <= 6 else (8 if n <= 9 else 6.5)
     lens = []
     for j in range(n):
         longest = max(len(clean(r[j])) if j < len(r) else 0 for r in rows)
         head = (
             max((len(w) for w in clean(rows[0][j]).split()), default=3) if j < len(rows[0]) else 3
         )
-        lens.append(min(max(longest, head, 5), 34))
+        lens.append(min(max(longest, head + 2, 6) + 2, 34))
     total = sum(lens)
     widths = [Cm(width_cm * x / total) for x in lens]
+    for j, col in enumerate(t.columns):  # the grid widths decide the layout in Word and LibreOffice
+        col.width = widths[j]
     for row in t.rows:
         for j, c in enumerate(row.cells):
             c.width = widths[j]
@@ -165,6 +167,8 @@ def add_table(doc, rows: list[list[str]], width_cm: float = 15.2) -> None:
             p = cell.paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.0
+            if len(rows) <= 12 and i < len(rows) - 1:  # keep short tables on one page
+                p.paragraph_format.keep_with_next = True
             txt = row[j] if j < len(row) else ""
             add_text(p, txt, size, bold=(i == 0))
             if i == 0:
@@ -199,7 +203,37 @@ def parse_table(lines: list[str]) -> list[list[str]]:
         if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
             continue
         rows.append(cells)
-    return rows
+    n = max((len(r) for r in rows), default=0)
+    rows = [r + [""] * (n - len(r)) for r in rows]
+    keep = [
+        j for j in range(n) if any(r[j] for r in rows)
+    ]  # drop columns that are empty everywhere
+    return [[r[j] for j in keep] for r in rows]
+
+
+def renumber(texts: list[str]) -> list[str]:
+    """Number tables and figures 1..N in order of appearance and fix every in-text reference,
+    so a section can drop items without leaving gaps."""
+    tmap: dict[str, int] = {}
+    fmap: dict[str, int] = {}
+    for t in texts:
+        for ln in t.splitlines():
+            m = re.match(r"^TABLE\s+Table\s+(\d+[A-Z]?)\.", ln)
+            if m:
+                tmap.setdefault(m.group(1), len(tmap) + 1)
+            m = re.match(r"^FIG\s+\S+\s*\|\s*Figure\s+(\d+[A-Z]?)\.", ln)
+            if m:
+                fmap.setdefault(m.group(1), len(fmap) + 1)
+
+    def sub(m: re.Match) -> str:
+        kind, num = m.group(1), m.group(2)
+        mp = tmap if kind == "Table" else fmap
+        if num not in mp:
+            print("WARNING reference to a missing", kind, num)
+            return m.group(0)
+        return f"{kind} {mp[num]}"
+
+    return [re.sub(r"\b(Table|Figure)\s+(\d+[A-Z]?)\b", sub, t) for t in texts]
 
 
 def render(doc, md: str, figdir: Path) -> None:
@@ -224,6 +258,8 @@ def render(doc, md: str, figdir: Path) -> None:
                 if txt.startswith(k):
                     txt = v
             para(doc, txt, 13, bold=True, before=10, after=6, keep=True)
+        elif ln.startswith("#### "):
+            para(doc, ln[5:].strip(), 12, bold=True, italic=True, before=6, after=3, keep=True)
         elif ln.startswith("### "):
             para(doc, ln[4:].strip(), 13, bold=True, before=8, after=4, keep=True)
         elif ln.startswith("EQ "):
@@ -239,14 +275,26 @@ def render(doc, md: str, figdir: Path) -> None:
                 tbl.append(lines[j])
                 j += 1
             rows = parse_table(tbl)
-            wide = max(len(r) for r in rows) >= 10
-            if wide:
-                new_section(doc, True)
-            cp = para(doc, cap, 11, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, before=6, after=3)
-            cp.paragraph_format.keep_with_next = True
-            add_table(doc, rows, 23.5 if wide else 15.2)
-            if wide:
-                new_section(doc, False)
+            ncol = max(len(r) for r in rows)
+            # wide tables are split into column groups that share the first three columns,
+            # so every table fits the portrait text block with no landscape section
+            if ncol >= 10:
+                chunks = [list(range(3, min(3 + 4, ncol)))]
+                while chunks[-1][-1] + 1 < ncol:
+                    chunks.append(list(range(chunks[-1][-1] + 1, min(chunks[-1][-1] + 5, ncol))))
+                groups = [[0, 1, 2, *c] for c in chunks]
+            else:
+                groups = [list(range(ncol))]
+            for gi, cols in enumerate(groups):
+                c = cap
+                if len(groups) > 1:
+                    c = re.sub(r"^(Table \d+)", rf"\1 (part {gi + 1} of {len(groups)})", cap)
+                cp = para(
+                    doc, c, 11, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, before=6, after=3
+                )
+                cp.paragraph_format.keep_with_next = True
+                sub = [[r[k] if k < len(r) else "" for k in cols] for r in rows]
+                add_table(doc, sub, 15.2)
             i = j
             continue
         elif ln.startswith("FIG "):
@@ -304,6 +352,10 @@ def main() -> None:
     body = doc.element.body
     paras = list(doc.paragraphs)
     # cover page. fill topic, instructor, students, date
+    logo = Path(a.figures) / "neu_logo.png"
+    if logo.exists():  # university logo in the empty paragraph under the faculty name
+        paras[2].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        paras[2].add_run().add_picture(str(logo), width=Cm(2.6))
     topic = paras[6]
     topic.alignment = WD_ALIGN_PARAGRAPH.CENTER
     r = topic.add_run(a.topic)
@@ -318,16 +370,20 @@ def main() -> None:
     # remove the template body (everything after the cover section break)
     for p in paras[16:]:
         body.remove(p._p)
-    for p in paras[9:11]:  # two spacer lines so the longer topic keeps the date inside the frame
+    for p in paras[9:13]:  # spacer lines so the topic and the logo keep the date inside the frame
         body.remove(p._p)
+    body_sec = doc.sections[-1]  # wider text block so wide tables and diagrams fit in portrait
+    body_sec.left_margin = body_sec.right_margin = Cm(2.5)
     src, figdir = Path(a.src), Path(a.figures)
+    texts = renumber([(src / n).read_text() for n in SECTIONS if n is not None])
+    it = iter(texts)
     for name in SECTIONS:
         if name is None:
             para(
                 doc, "Part 2: Practical Implementation", 13, bold=True, before=6, after=8, keep=True
             )
             continue
-        render(doc, (src / name).read_text(), figdir)
+        render(doc, next(it), figdir)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     doc.save(a.out)
     print("wrote", a.out)

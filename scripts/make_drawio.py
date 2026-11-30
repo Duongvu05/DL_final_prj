@@ -305,7 +305,7 @@ def task3() -> None:
         "in",
     )
     b = d.box(
-        "Setting B, whole image, no box\nresized to 96x96 (64x64 in Phase 1)\nrandom-resized crop 80x80 in training\ncenter crop at test, RGB [B, 3, 80, 80]",
+        "Setting B, whole image, no box\nresized to 96x96 (64x64 for the baseline)\nrandom-resized crop 80x80 in training\ncenter crop at test, RGB [B, 3, 80, 80]",
         20,
         170,
         280,
@@ -313,7 +313,7 @@ def task3() -> None:
         "in",
     )
     stn = d.box(
-        "Affine spatial transformer\n(I4 to I6 and later, identity start)\n[B, 3, 80, 80]",
+        "Affine spatial transformer\n(improved models, identity start)\n[B, 3, 80, 80]",
         370,
         105,
         220,
@@ -394,7 +394,7 @@ def task3() -> None:
         "note",
     )
     d.box(
-        "Training. Cross-entropy with teacher forcing, label smoothing 0.05 from I3. AdamW, learning rate 3e-4, batch 64, 16 epochs, step decay at 10. Checkpoint chosen by validation exact match.",
+        "Training. Cross-entropy with teacher forcing, label smoothing 0.05 in the improved models. AdamW, learning rate 3e-4, batch 64, 16 epochs, step decay at 10. Checkpoint chosen by validation exact match.",
         20,
         800,
         1360,
@@ -402,10 +402,24 @@ def task3() -> None:
         "note",
     )
     d.box("Encoder alternatives and ablations (same decoder)", 20, 330, 560, 360, "group")
-    d.box("I6 encoder\nVGG-BN, 6,391,640 parameters\n(reference)", 40, 380, 230, 60, "ablate")
-    d.box("B4 ResNet-18\n12,873,176 parameters\nmain Setting B proposal", 300, 380, 250, 60, "main")
-    d.box("R18-L ResNet-18 narrowed\n6,387,620 parameters", 40, 460, 230, 50, "ablate")
-    d.box("VGG-H VGG widened\n12,863,624 parameters", 300, 460, 250, 50, "ablate")
+    d.box(
+        "Improved VGG-GRU encoder\nVGG-BN, 6,391,640 parameters\n(reference)",
+        40,
+        380,
+        230,
+        60,
+        "ablate",
+    )
+    d.box(
+        "ResNet-18 GRU encoder\n12,873,176 parameters\nbest Setting B model",
+        300,
+        380,
+        250,
+        60,
+        "main",
+    )
+    d.box("ResNet-18 GRU (narrow)\n6,387,620 parameters", 40, 460, 230, 50, "ablate")
+    d.box("Improved VGG-GRU (wide)\n12,863,624 parameters", 300, 460, 250, 50, "ablate")
     d.box(
         "Mixer between tokens and decoder (dashed)\nSS2D Mamba four scans, 6,917,464\nzigzag Mamba snake path, 6,385,496\ncontrols BiGRU mixer, same size",
         40,
@@ -415,7 +429,7 @@ def task3() -> None:
         "ablate",
     )
     d.box(
-        "B5 adds a CTC loss (weight 0.3) on the token columns\nfive-crop inference averages beam scores of five crops",
+        "The CTC variant adds a CTC loss (weight 0.3) on the token columns\nfive-crop inference averages beam scores of five crops",
         40,
         625,
         510,

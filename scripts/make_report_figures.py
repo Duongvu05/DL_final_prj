@@ -31,6 +31,37 @@ plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#555", "axes.grid": True
                      "axes.spines.top": False, "axes.spines.right": False, "figure.dpi": 150, "svg.fonttype": "none"})  # fmt: skip
 
 
+NAMES = {  # clear model names used in every figure and table of the report
+    "I0": "Attentive VGG-GRU",
+    "I1": "VGG-GRU + bidirectional rescoring",
+    "I2": "VGG-GRU + random resized crop",
+    "I3": "VGG-GRU + label smoothing",
+    "I4": "VGG-GRU + spatial transformer",
+    "I5": "VGG-GRU + 96-px input",
+    "I6": "Improved VGG-GRU",
+    "B4": "ResNet-18 GRU",
+    "B4_ResNet18": "ResNet-18 GRU",
+    "B5": "Improved VGG-GRU + CTC loss",
+    "B5_CTC_aux": "Improved VGG-GRU + CTC loss",
+    "R18-L": "ResNet-18 GRU (narrow)",
+    "VGG-H": "Improved VGG-GRU (wide)",
+    "SS2D": "VGG + SS2D Mamba mixer",
+    "SS2D-ctrl": "VGG + BiGRU mixer (SS2D control)",
+    "SS2D_ctrl": "VGG + BiGRU mixer (SS2D control)",
+    "Zigzag": "VGG + zigzag Mamba mixer",
+    "Zigzag-ctrl": "VGG + BiGRU mixer (zigzag control)",
+    "Zigzag_ctrl": "VGG + BiGRU mixer (zigzag control)",
+    "I6+5crop": "Improved VGG-GRU + five crops",
+    "CRNN_CTC": "CRNN-CTC",
+    "multihead_CNN": "Multi-head CNN",
+    "pooled_GRU": "VGG-GRU, mean pooling",
+}
+
+
+def nm(x: str) -> str:
+    return NAMES.get(x, x)
+
+
 def save(fig, out: Path, name: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
     fig.savefig(out / f"{name}.png", bbox_inches="tight", dpi=200)
@@ -113,13 +144,13 @@ def task2_cond(R: Path, out: Path) -> None:
         ax.axvline(0, color=INK, lw=0.8)
         ax.set_title("validation" if sp == "val" else "test", fontsize=10)
         ax.set_xlabel(
-            "MSE difference, attentive minus ridge (kW²)\nnegative means the neural model is better"
+            "MSE difference (kW²), neural model minus window ridge\nnegative means the neural model is better"
         )
         ax.set_xlim(-9000, 6000)
     axes[0].set_yticks(list(ypos.values()))
     axes[0].set_yticklabels(list(ypos.keys()), fontsize=9)
     fig.suptitle(
-        "Where the neural model beats the ridge (green) or loses (red), 95% block bootstrap",
+        "Where the neural model beats the window ridge (green) or loses (red), 95% block bootstrap",
         fontsize=10,
     )
     save(fig, out, "fig_task2_cond")
@@ -132,8 +163,8 @@ def task2_days(R: Path, out: Path) -> None:
     top = d.reindex(d.gap.abs().sort_values(ascending=False).index).head(10).sort_values("day")
     fig, ax = plt.subplots(figsize=(7.4, 3.4))
     x = np.arange(len(top))
-    ax.bar(x - 0.2, top.rmse_ridge, 0.4, color=C["orange"], label="window ridge")
-    ax.bar(x + 0.2, top.rmse_att, 0.4, color=C["blue"], label="attentive encoder-decoder")
+    ax.bar(x - 0.2, top.rmse_ridge, 0.4, color=C["orange"], label="window ridge regression")
+    ax.bar(x + 0.2, top.rmse_att, 0.4, color=C["blue"], label="LSTM encoder-decoder with attention")
     ax.set_xticks(x)
     ax.set_xticklabels(
         [f"{a[5:]}\n{b}" for a, b in zip(top.day, top.daytype, strict=True)], fontsize=7.5
@@ -148,9 +179,9 @@ def forest(R: Path, out: Path) -> None:
     t = pd.read_csv(R / "improve/phaseB_tests.csv")
     t = t[t.metric == "exact_match"].copy()
     t["label"] = (
-        t.variant
-        + " vs "
-        + t.control
+        t.variant.map(nm)
+        + "\nvs "
+        + t.control.map(nm)
         + "\n(seeds "
         + t.seeds.astype(str).str.replace(",", "+")
         + ", params x"
@@ -185,8 +216,26 @@ def valtest(R: Path, out: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.4), gridspec_kw={"width_ratios": [1, 1.15]})
     ax = axes[0]
     ax.scatter([v[n] for n in low], [t[n] for n in low], color=C["blue"], s=26)
+    offs_low = {  # only a few labels, the baselines sit in one cluster near 72 percent
+        "multihead_CNN": (6, 3),
+        "I5": (6, 3),
+        "I2": (-55, 9),
+        "I4": (6, 13),
+        "I1": (6, -9),
+    }
     for n in low:
-        ax.annotate(n, (v[n], t[n]), textcoords="offset points", xytext=(4, 3), fontsize=7)
+        if n in offs_low:
+            ax.annotate(
+                nm(n), (v[n], t[n]), textcoords="offset points", xytext=offs_low[n], fontsize=7
+            )
+    ax.annotate(
+        "baselines and label smoothing\n(about 72%)",
+        (92.6, 72.0),
+        textcoords="offset points",
+        xytext=(-95, -32),
+        fontsize=7,
+        arrowprops={"arrowstyle": "-", "color": INK, "lw": 0.6},
+    )
     ax.scatter([v[n] for n in top], [t[n] for n in top], color=C["orange"], s=26)
     ax.set_title("all Setting B variants", fontsize=9.5)
     ax.set_xlabel("validation exact match (%)")
@@ -203,12 +252,13 @@ def valtest(R: Path, out: Path) -> None:
         "Zigzag_ctrl": (-62, -10),
         "I6": (5, -10),
         "I6+5crop": (5, 4),
-        "SS2D": (-30, -12),
+        "SS2D": (6, -10),
     }
     for n in top:
         ax.annotate(
-            n, (v[n], t[n]), textcoords="offset points", xytext=offs.get(n, (5, 3)), fontsize=7
+            nm(n), (v[n], t[n]), textcoords="offset points", xytext=offs.get(n, (5, 3)), fontsize=7
         )
+    ax.set_ylim(78.9, 81.8)
     ax.set_title("zoom on the top group, validation spans 0.4 points, test spans 2.5", fontsize=9.5)
     ax.set_xlabel("validation exact match (%)")
     fig.suptitle("Validation exact match against test exact match (Setting B)", fontsize=10)
