@@ -1,0 +1,36 @@
+# Task 3, Setting A (oracle crop). The union of the ground-truth digit boxes is squared,
+# enlarged 1.3 times and resized to a 64x64 cache. Training uses a random 54x54 crop and
+# ColorJitter, evaluation the center 54x54 crop. Runs go to results/runs/task3/<model>/seed<k>.
+# Build the cache with scripts/prepare_data.py --svhn.
+title: "Full house-number recognition from cropped SVHN images"
+seeds: [0, 1, 2]
+results_root: results
+svhn_dir: data/processed/svhn
+size: 64
+crop: 54
+max_len: 5
+val_frac: 0.1
+batch_size: 64
+eval_batch_size: 512
+fit: {epochs: 16, patience: 16, lr: 3.0e-4, weight_decay: 1.0e-4, clip: 5.0, schedule: step, step_epoch: 10, step_gamma: 0.1, amp: bf16}
+length_loss_weight: 0.2
+color_jitter: 0.3
+models:
+  cnn_attention_gru:  # Attentive VGG-GRU, VGG-BN CNN, 2-D positions, additive attention, 2-layer GRU
+    kind: attention
+    args: {hidden: 256, layers: 2, attn_dim: 256, emb_dim: 64}
+  cnn_pool_gru:       # VGG-GRU with mean pooling, the mean token replaces attention
+    kind: pooled
+    args: {hidden: 256, layers: 2, emb_dim: 64}
+  multihead_cnn:      # Multi-head CNN, length head and five digit heads
+    kind: multihead
+    args: {fc_dim: 1024, dropout: 0.3}
+  crnn_ctc:           # CRNN-CTC, (2,1) last pooling, 14 steps, BiLSTM, CTC
+    kind: ctc
+    args: {hidden: 256, layers: 2}
+  cnn_attention_gru_rrc:  # Attentive VGG-GRU with random resized crop, used for the attention examples figure
+    kind: attention
+    args: {hidden: 256, layers: 2, attn_dim: 256, emb_dim: 64}
+    data:
+      rrc_scale: [0.7, 1.0]
+      rrc_ratio: [0.75, 1.3333]

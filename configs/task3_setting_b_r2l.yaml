@@ -1,0 +1,23 @@
+# Task 3, Setting B. Right-to-left decoder for the forward-backward (DRAM-style) rescoring
+# of the decoding analysis (scripts/rescore_task3.py). Same as task3_setting_b.yaml with
+# reverse_target true. Seed s pairs with the left-to-right run of seed s.
+title: "Full house-number recognition from whole SVHN images (no ground-truth box)"
+seeds: [0, 1, 2]
+results_root: results
+svhn_dir: data/processed/svhn
+cache_suffix: "_full"  # SvhnSplit(svhn_dir, split, suffix="_full")
+stress_split: null     # the letterbox stress test of the cropped setting is not needed here
+size: 64
+crop: 54
+max_len: 5
+val_frac: 0.1
+batch_size: 64
+eval_batch_size: 512
+fit: {epochs: 16, patience: 16, lr: 3.0e-4, weight_decay: 1.0e-4, clip: 5.0, schedule: step, step_epoch: 10, step_gamma: 0.1, amp: bf16}
+length_loss_weight: 0.2
+color_jitter: 0.3
+reverse_target: true  # right-to-left targets (run_ocr.py, SvhnSplit(reverse=True))
+models:
+  cnn_attention_gru_whole_r2l:  # right-to-left Attentive VGG-GRU
+    kind: attention
+    args: {hidden: 256, layers: 2, attn_dim: 256, emb_dim: 64}
